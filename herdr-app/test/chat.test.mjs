@@ -4,12 +4,14 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId, calls, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView, chipIcon, oneLine } from "../mods/flockbook/chat.js";
-import { MenuView } from "../mods/flockbook/menu.js";
-import { parseAnswer, forgetCommands } from "../mods/flockbook/sidecar.js";
-import { pictureBox, GUTTER } from "../mods/flockbook/estimate.js";
-import { emptyFeed, applyFeed, applyOlder, olderFrom } from "../mods/flockbook/feedstate.js";
-import { wrapLines, markdownHeight, rowHeight, LH } from "../mods/flockbook/estimate.js";
+import { ChatView, chipIcon, oneLine } from "../mods/loomr-flockbook/chat.js";
+import { MenuView } from "../mods/loomr-flockbook/menu.js";
+import { parseAnswer, forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { pictureBox, GUTTER } from "../mods/loomr-flockbook/estimate.js";
+import { emptyFeed, applyFeed, applyOlder, olderFrom } from "../mods/loomr-flockbook/feedstate.js";
+import { wrapLines, markdownHeight, rowHeight, LH } from "../mods/loomr-flockbook/estimate.js";
+import { KEY_AGENT, KEY_SCREEN } from "../mods/loomr-flockbook/state.js";
+import { KEY_CONFIG } from "../mods/loomr-flockbook/config.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = { type: "header", protocol: 1, sidecar: "0.1.0", command: "feed" };
@@ -24,6 +26,7 @@ beforeEach(() => {
   reset(); calls.length = 0;
   fake.spaces = [space()];
   fake.agents = [agent("t1", "working")];
+  fake.shared[KEY_CONFIG] = { file: { orchestrator_mode: false }, bad: false, text: null };
 });
 
 test("parseAnswer splits header, end, error and the lines between", () => {
@@ -223,7 +226,7 @@ test("switching agents shows the other agent's rows", async () => {
   fake.agents = [agent("t1", "idle"), agent("t2", "idle")];
   fake.exec = (_c, args) => jl(header, logLine("c-" + args[2]), { type: "splice", at: 0, count: 1 }, user("u-" + args[2], "from " + args[2]), end);
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
-  fake.shared["flockbook.agent"] = "t2";
+  fake.shared[KEY_AGENT] = "t2";
   await v.tick(cx); await cx.settle();
   v.render(cx);
   assert.match(textOf(lastList._args.render({ start: 0, end: 1 })[0]), /from t2/);
@@ -240,7 +243,7 @@ test("a call without a result shows as running, not as an approval", async () =>
 });
 
 test("cmd-alt-up / down switch spaces from the chat; other keys pass", async () => {
-  const { spaceKey } = await import("../mods/flockbook/chat.js");
+  const { spaceKey } = await import("../mods/loomr-flockbook/chat.js");
   const m = (x) => ({ shift: false, control: false, alt: false, platform: false, function: false, ...x });
   assert.equal(spaceKey({ key: "up", modifiers: m({ platform: true, alt: true }) }), "space.prev");
   assert.equal(spaceKey({ key: "down", modifiers: m({ platform: true, alt: true }) }), "space.next");
@@ -252,16 +255,16 @@ test("every chat opens at its newest row: switching back to a read chat, and com
   fake.agents = [agent("t1", "idle"), agent("t2", "idle")];
   fake.exec = (_c, args) => jl(header, logLine("c-" + args[2]), { type: "splice", at: 0, count: 2 }, user("u-" + args[2], "a"), asst("a-" + args[2], "b"), end);
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
-  fake.shared["flockbook.agent"] = "t2"; await v.tick(cx); await cx.settle();
+  fake.shared[KEY_AGENT] = "t2"; await v.tick(cx); await cx.settle();
   v.follow = false;                                  // scrolled up in t2
   fake.exec = () => jl(header, logLine("c-t1"), { type: "unchanged" }, end);
   calls.length = 0;
-  fake.shared["flockbook.agent"] = "t1"; await v.tick(cx); await cx.settle();
+  fake.shared[KEY_AGENT] = "t1"; await v.tick(cx); await cx.settle();
   assert.equal(v.follow, true);
   assert.deepEqual(calls.find((c) => c[0] === "scroll_to_item"), ["scroll_to_item", 1, "top"], "t1 is read and unchanged, still at its end");
-  fake.shared["flockbook.screen"] = "overview"; await v.tick(cx);
+  fake.shared[KEY_SCREEN] = "tab"; await v.tick(cx);
   v.follow = false; calls.length = 0;
-  fake.shared["flockbook.screen"] = "chat"; await v.tick(cx);
+  fake.shared[KEY_SCREEN] = "chat"; await v.tick(cx);
   assert.equal(v.follow, true);
   assert.deepEqual(calls.find((c) => c[0] === "scroll_to_item"), ["scroll_to_item", 1, "top"]);
 });
@@ -382,9 +385,9 @@ test("no element above a chat reply's text stops the press (Herdr 0.1.13: that m
 });
 
 test("right-click on a code box opens a menu with Copy code (that box as written) and Copy message", async () => {
-  const { MenuView } = await import("../mods/flockbook/menu.js");
-  const { BAR_H } = await import("../mods/flockbook/top.js");
-  const { codeBlockAt } = await import("../mods/flockbook/mdblocks.js");
+  const { MenuView } = await import("../mods/loomr-flockbook/menu.js");
+  const { BAR_H } = await import("../mods/loomr-flockbook/top.js");
+  const { codeBlockAt } = await import("../mods/loomr-flockbook/mdblocks.js");
   const text = "Run:\n\n```\n  tailscale serve 8787\n```\nThen:\n\n```\necho two\n```";
   fake.exec = () => jl(header, logLine("c1"), { type: "splice", at: 0, count: 2 }, user("u1", "hi"), asst("a1", text), end);
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
@@ -415,7 +418,7 @@ test("right-click on a code box opens a menu with Copy code (that box as written
 });
 
 test("Copy message copies the row's markdown as written, for user, assistant and note rows; not for others", async () => {
-  const { MenuView } = await import("../mods/flockbook/menu.js");
+  const { MenuView } = await import("../mods/loomr-flockbook/menu.js");
   const reply = "**Done.**\n\n- one\n- two\n\n```sh\nmake\n```";
   const note = { type: "row", id: "n1", k: "user", from: "t2 docs-worker", text: "Notes updated.\nSee notes.md" };
   fake.exec = () => jl(header, logLine("c1"), { type: "splice", at: 0, count: 4 }, user("u1", "Fix `a.rs`, please"), asst("a1", reply),
@@ -459,7 +462,7 @@ test("links in a reply: drawn as Markdown links; the row's height, Copy message 
 
 
 test("a feed with a new cursor version drops the rows read with the old ids; Show in chat then finds the row (Codex R2 P1)", async () => {
-  const { KEY_JUMP } = await import("../mods/flockbook/resources.js");
+  const { KEY_JUMP } = await import("../mods/loomr-flockbook/resources.js");
   const chat = new ChatView(fakeCx());
   const f = chat.feed();
   const codex = (cursor, start) => ({ ...logLine(cursor), agent: "codex", start });
@@ -474,7 +477,7 @@ test("a feed with a new cursor version drops the rows read with the old ids; Sho
   // Resources names the row by its offset id: the chat scrolls to it.
   calls.length = 0;
   fake.shared[KEY_JUMP] = { terminal: "t1", row: "cx@6100", at: 7 };
-  chat.screen = "chat"; fake.shared["flockbook.screen"] = "chat";
+  chat.screen = "chat"; fake.shared[KEY_SCREEN] = "chat";
   chat.tick(fakeCx());
   assert.deepEqual(calls.filter((c) => c[0] === "scroll_to_item"), [["scroll_to_item", 1, "top"]]);
 });
@@ -570,7 +573,7 @@ test("pictures: Open picture in the menu is opened by the chat view, once; the p
 });
 
 test("Open picture: an old ask (kept over a restart) opens nothing", async () => {
-  const { KEY_OPEN_PIC, takeOpenPicture } = await import("../mods/flockbook/menu.js");
+  const { KEY_OPEN_PIC, takeOpenPicture } = await import("../mods/loomr-flockbook/menu.js");
   const calls = [];
   fake.shared[KEY_OPEN_PIC] = { log: "/l", pic: PIC, at: Date.now() - 60000 };
   assert.ok(takeOpenPicture(null, (...a) => { calls.push(a); return { path: "/x" }; }));

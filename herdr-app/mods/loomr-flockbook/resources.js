@@ -24,7 +24,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
-import { currentAgent, machineOf, icon, showScreen, sidebarShown, SPIN_MS } from "./state.js";
+import { currentAgent, machineOf, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
+import { bare } from "./pure.js";
 import * as sidecar from "./sidecar.js";
 import { GUTTER, columnWidth } from "./estimate.js";
 
@@ -35,11 +36,11 @@ export const KEY_RUN = "flockbook.res.run";
 export const KEY_SCOPE = "flockbook.res.scope";
 export const KEY_JUMP = "flockbook.res.jump";
 export const KEY_COLLAPSED = "flockbook.res.collapsed";
-export const KEY_WIN_W = "flockbook.window.width";
-export const KEY_SIDE_W = "flockbook.sidebar.width";
+export { KEY_WIN_W };
+export const KEY_SIDE_W = "loomr-flockbook.sidebar.width";
 export const seenKey = (t) => `flockbook.res.seen.${t}`;
 export const removedKey = (t) => `flockbook.res.removed.${t}`;
-export const term = (address) => String(address ?? "").replace(/^hc:/, "");
+export const term = bare;
 
 export const RES_MS = 5000;           // one ask at most this often, over every copy
 export const CACHE_MAX = 8;           // agents whose list is kept in memory
@@ -49,11 +50,11 @@ export const READ_GAP = 24;           // at least this between the window and th
 export const NARROW_W = 720;          // below it: a drawer down the right side
 const GAP = 12, TOP = 60;             // under the 56 px bar
 export const RES_TOP = TOP;
-export const KEY_FIND_ON = "flockbook.find.on"; // the chat's find bar is open (findbar.js): the window starts under it
+export const KEY_FIND_ON = "loomr-flockbook.find.on"; // the chat's find bar is open (findbar.js): the window starts under it
 export const FIND_PILL_H = 32;        // the find bar's height (findbar.js)
 export const INPUT_GUESS = 160;       // the chat input's height before chat.js has measured it (one line, status row: about 150)
 const MIN_PANEL = 260;                // less room right of the column: PANEL_W wide over the chat
-export const KEY_INPUT_H = "flockbook.input.height"; // the chat input's height (chat.js), for the window's bottom
+export const KEY_INPUT_H = "loomr-flockbook.input.height"; // the chat input's height (chat.js), for the window's bottom
 const INPUT_W = 800, INPUT_SIDE = 16; // the chat input: max_w(800) inside px(16) (composer.js)
 const REFIT_PX = 8;                   // a smaller change in height does not reopen the window
 export const KEY_FRAME = "flockbook.res.frame";
@@ -408,17 +409,11 @@ export function needsRefit(prev, next, inside = false) {
   return d > 0 || !inside;
 }
 
-// Where the window goes now (one height: the rows below do not change it; placement keeps the arguments): the shown agent's rows as drawn (layoutGroups: a "Show N more" row counts as a
-// group title), the window's size. `expanded`: the open window's groups shown in full.
-export function placeNow(expanded = []) {
-  const address = currentAgent()?.address ?? null;
-  const d = dataFor(address);
-  const items = d ? visible(d.items, shared(removedKey(term(address)))) : [];
-  const gs = layoutGroups(items, shared(KEY_COLLAPSED), expanded);
-  const rows = gs.reduce((n, g) => n + g.shown.length, 0), titles = gs.length + gs.filter((g) => g.rest).length;
+// Where the window goes now (one fixed height from under the header to GAP above the composer).
+export function placeNow() {
   const paneW = shared(KEY_WIN_W) ?? 0;
   const winW = paneW + (sidebarShown() ? shared(KEY_SIDE_W) ?? 0 : 0);
-  return placement(winW, shared("flockbook.window.height") ?? 0, rows, titles, paneW, shared(KEY_INPUT_H) ?? 0, Boolean(shared(KEY_FIND_ON)));
+  return placement(winW, shared(KEY_WIN_H) ?? 0, 0, 0, paneW, shared(KEY_INPUT_H) ?? 0, Boolean(shared(KEY_FIND_ON)));
 }
 
 // Opens the window at `p`, then closes `old` (a refit): the new one is open before the old one goes, and the old
@@ -427,13 +422,22 @@ export function placeNow(expanded = []) {
 function openPanel(p, extra = {}, old = null) {
   if (shared(KEY_RUN) !== RUN) setShared(KEY_RUN, RUN);
   setShared(KEY_FRAME, p);
-  const id = openOverlay({ mod: "flockbook", props: { view: "resources", drawer: p.drawer, ...extra }, kind: "window", frame: "none",
+  const id = openOverlay({ mod: "loomr-flockbook", props: { view: "resources", drawer: p.drawer, ...extra }, kind: "window", frame: "none",
     at: p.at, width: p.width, height: p.height });
   setShared(KEY_OPEN, id);
   if (old && old !== id) closeOverlay(old);
 }
 
 export const panelOpen = () => Boolean(shared(KEY_OPEN)) && shared(KEY_RUN) === RUN;
+
+// The Resources button: accent while its window is open; a badge with the count of newer ones.
+export function resourcesButton(t, cur, button) {
+  const on = panelOpen(), n = badgeFor(cur.address);
+  return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, "Resources (⌘⇧R)").relative()
+    .when(on, (b) => b.bg(t.selected).text_color(t.accent))
+    .when(n > 0, (b) => b.child(div().id("resources-badge").absolute().top(2).right(1).min_w(15).h(15).px(3).rounded(8).flex().items_center().justify_center()
+      .bg(t.accent).text_color(t.background).text_size(9.5).font_weight(600).child(n > 99 ? "99+" : String(n))));
+}
 
 // ⌘⇧R and the bar's button: open the window, or close it when it is open.
 export function toggleResources() {

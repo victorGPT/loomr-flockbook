@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
-import { step, counterText, keyAction, viewFit, layoutSize, ViewerState, ViewerView, openViewer, KEY_VIEWER, SIDE, TOP, BOTTOM } from "../mods/flockbook/viewer.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { step, counterText, keyAction, viewFit, layoutSize, ViewerState, ViewerView, openViewer, KEY_VIEWER, SIDE, TOP, BOTTOM } from "../mods/loomr-flockbook/viewer.js";
 
 beforeEach(() => { reset(); forgetCommands(); });
 
@@ -98,7 +98,7 @@ test("openViewer: a full window; a second one closes the first", () => {
   fake.shared[KEY_VIEWER] = "old";
   openViewer("/l", PICS, 2);
   const o = log.overlays.at(-1);
-  assert.deepEqual([o.mod, o.kind, o.frame, o.width, o.height, o.props.view, o.props.i, o.props.log, o.props.pics.length], ["flockbook", "window", "none", 1, 1, "viewer", 2, "/l", 3]);
+  assert.deepEqual([o.mod, o.kind, o.frame, o.width, o.height, o.props.view, o.props.i, o.props.log, o.props.pics.length], ["loomr-flockbook", "window", "none", 1, 1, "viewer", 2, "/l", 3]);
   assert.deepEqual(log.closed, ["old"]);
   assert.equal(fake.shared[KEY_VIEWER], "o1");
 });

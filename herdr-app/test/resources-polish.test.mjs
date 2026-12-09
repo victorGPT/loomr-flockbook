@@ -6,10 +6,10 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId, calls } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/flockbook/resources.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
-import { command } from "../mods/flockbook/top.js";
-import { ChatView } from "../mods/flockbook/chat.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { command } from "../mods/loomr-flockbook/top.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (cmd) => ({ type: "header", protocol: 1, sidecar: "0.1.0", cmd });
@@ -56,7 +56,7 @@ test("after a restart the id left in shared does not count as open, and the key 
   command("resources");
   assert.equal(R.panelOpen(), true);
   // The same shared (persisted), a new run of the module.
-  const R2 = await import("../mods/flockbook/resources.js?restart");
+  const R2 = await import("../mods/loomr-flockbook/resources.js?restart");
   assert.equal(R2.panelOpen(), false, "the id is from the last run");
   assert.equal(R2.openFrame(), null);
   const n = log.overlays.length;

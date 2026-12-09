@@ -4,8 +4,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { Cards, wanted, answersFor, draftFor } from "../mods/flockbook/cards.js";
-import { NeedsView } from "../mods/flockbook/needs.js";
+import { Cards, wanted, answersFor, draftFor } from "../mods/loomr-flockbook/cards.js";
+import { KEY_AGENT } from "../mods/loomr-flockbook/state.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
@@ -130,29 +130,20 @@ test("not wanted: the card is dropped and card is not read", async () => {
   assert.equal(log.exec.length, before);
 });
 
-test("Needs you shows the picked agent's card", async () => {
-  const cx = fakeCx(); const v = new NeedsView(cx);
-  let el = v.render(cx);
-  assert.match(textOf(byId(el, "needs-detail")), /Reading what it waits for/);
-  v.tick(cx); await cx.settle();
-  el = v.render(cx);
-  assert.ok(byId(el, "needs-card-allow"));
-});
-
 test("no view makes input state while it draws (herdr-app refuses it)", async () => {
   const { made } = await import("./stub/ui.mjs");
-  const { ChatView } = await import("../mods/flockbook/chat.js");
+  const { ChatView } = await import("../mods/loomr-flockbook/chat.js");
   cardNow = { ...question };
   fake.exec = (_c, args) => args[0] === "card" ? jl(header("card"), cardNow, end)
     : args[0] === "feed" ? jl(header("feed"), { type: "log", agent: "claude", path: "/l", start: 0, size: 1, cursor: "c" }, { type: "splice", at: 0, count: 1 }, { type: "row", id: "u1", k: "user", text: "hi" }, end)
     : jl(header(args[0]), end);
   fake.agents = [agent("t1", "blocked"), agent("t2", "blocked")];
-  const cx = fakeCx(); const chat = new ChatView(cx); const needs = new NeedsView(cx);
-  await chat.tick(cx); needs.tick(cx); await cx.settle();
+  const cx = fakeCx(); const chat = new ChatView(cx);
+  await chat.tick(cx); await cx.settle();
   const before = made.textarea;
-  chat.render(cx); needs.render(cx);
-  fake.shared["flockbook.agent"] = "t2"; await chat.tick(cx); await cx.settle();
-  chat.render(cx); needs.render(cx);
+  chat.render(cx);
+  fake.shared[KEY_AGENT] = "t2"; await chat.tick(cx); await cx.settle();
+  chat.render(cx);
   assert.equal(made.textarea, before);
 });
 

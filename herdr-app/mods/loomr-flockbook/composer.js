@@ -6,6 +6,8 @@ import { theme, panes, home, exec, window } from "herdr";
 import { agentName, icon, SPIN_MS } from "./state.js";
 import * as sidecar from "./sidecar.js";
 import { setting } from "./config.js";
+import { watchComposerQuote, skillList } from "./loomr.js";
+import { fuzzyCommands, mergeSkills } from "./pure.js";
 
 export const STATUS_MS = 5000;
 
@@ -110,10 +112,9 @@ export function slashQuery(text) {
   return m ? m[1] : null;
 }
 
-// The commands whose name starts with `query` (any case), in the list's order. All of them: the list scrolls.
+// The commands matching `query` (prefix first, then case-insensitive substring), in list order.
 export function matchCommands(list, query) {
-  const q = String(query ?? "").toLowerCase();
-  return (list ?? []).filter((c) => String(c.name).toLowerCase().startsWith(q));
+  return fuzzyCommands(list, query);
 }
 
 // A command's values as list items: { name: value, description: label }. A value is a string, or
@@ -230,6 +231,7 @@ export class Composer {
     this.status = new Map();   // address → status line
     this.statusAt = 0;
     this.statusBusy = false;
+    watchComposerQuote(this, _cx);
   }
 
   // Sets the box's text from here (no change report counts on it).
@@ -261,7 +263,7 @@ export class Composer {
       if (!(await sidecar.hasCommand("commands"))) return;
       const r = await sidecar.commands(a);
       const line = r.error ? null : r.lines.find((l) => l.type === "commands");
-      const list = r.error ? had?.list ?? [] : (line?.commands ?? []);
+      const list = mergeSkills(r.error ? had?.list ?? [] : (line?.commands ?? []), await skillList(paneOf(a)?.cwd));
       const screens = r.error ? had?.screens ?? [] : (line?.screens ?? []);
       this.cmds.set(a, { at: Date.now(), list, screens });
       cx.notify();

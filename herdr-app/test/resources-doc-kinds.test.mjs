@@ -6,8 +6,8 @@ import { fake, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/flockbook/resources.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
 
 const doc = (id, target, last_ts = 10) => ({ id, kind: "doc", target, title: target.split("/").pop(), detail: "~/p", row: `r-${id}`, first_ts: last_ts, last_ts, mentions: 1, exists: true });
 const link = (id) => ({ id, kind: "link", target: `https://x.com/${id}`, title: id, detail: "x.com", row: `r-${id}`, first_ts: 1, last_ts: 1, mentions: 1 });

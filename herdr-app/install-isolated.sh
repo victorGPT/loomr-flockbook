@@ -15,7 +15,7 @@ case "$dest" in
 esac
 [ -n "$real" ] && [ "$dest" = "$real" ] && { echo "STOP: $dest is the real herdr-app home" >&2; exit 1; }
 mkdir -p "$dest/layouts" "$dest/mods"
-cp "$here/layouts/flockbook.json" "$dest/layouts/flockbook.json"
+cp "$here/layouts/loomr-flockbook.json" "$dest/layouts/loomr-flockbook.json"
 mkdir -p "$dest/themes"
 cp "$here"/themes/*.json "$dest/themes/"
 # Keys: our sections replace the same sections in the home's keys.json; other sections stay.
@@ -29,11 +29,11 @@ open(sys.argv[2], "w").write(json.dumps(home, indent=2) + "\n")
 PY
 # Stage the mod beside the old one and swap it in with two renames, so a running window that
 # reloads on file changes never sees a half-copied folder.
-rm -rf "$dest/mods/.flockbook-new" "$dest/mods/.flockbook-old"
-cp -R "$here/mods/flockbook" "$dest/mods/.flockbook-new"
-[ -d "$dest/mods/flockbook" ] && mv "$dest/mods/flockbook" "$dest/mods/.flockbook-old"
-mv "$dest/mods/.flockbook-new" "$dest/mods/flockbook"
-rm -rf "$dest/mods/.flockbook-old"
+rm -rf "$dest/mods/.loomr-flockbook-new" "$dest/mods/.loomr-flockbook-old"
+cp -R "$here/mods/loomr-flockbook" "$dest/mods/.loomr-flockbook-new"
+[ -d "$dest/mods/loomr-flockbook" ] && mv "$dest/mods/loomr-flockbook" "$dest/mods/.loomr-flockbook-old"
+mv "$dest/mods/.loomr-flockbook-new" "$dest/mods/loomr-flockbook"
+rm -rf "$dest/mods/.loomr-flockbook-old"
 if [ $# -ge 2 ]; then
   mkdir -p "$dest/flockbook/bin"
   cp "$2" "$dest/flockbook/bin/flockbook-modfeed"

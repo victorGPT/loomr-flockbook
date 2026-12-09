@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { linkHref, linkedMarkdown, markdownView } from "../mods/flockbook/mdblocks.js";
+import { linkHref, linkedMarkdown, markdownView } from "../mods/loomr-flockbook/mdblocks.js";
 
 // The cases the helper and the mod share (xplat/flockbook-modfeed/tests/md_links.rs checks the helper's side).
 const CASES = JSON.parse(readFileSync(new URL("../../Tests/Fixtures/resources/md-links.json", import.meta.url), "utf8"));
@@ -39,7 +39,7 @@ test("the address is written so it opens exactly what the helper found: & and \\
 });
 
 test("fences: the chat and the helper agree on what opens one", async () => {
-  const { splitBlocks } = await import("../mods/flockbook/blocks.js");
+  const { splitBlocks } = await import("../mods/loomr-flockbook/blocks.js");
   assert.deepEqual(splitBlocks("```x``` then https://x.com").map((b) => b.k), ["md"]);
   assert.deepEqual(splitBlocks("~~~ a`b\nhttps://x.com\n~~~").map((b) => b.k), ["code"]);
 });
@@ -76,7 +76,7 @@ const views = (el) => { const out = []; (function walk(n) { if (!n) return; if (
 
 test("markdownView: links in prose blocks at their place in the whole text; code boxes and tables untouched", async () => {
   const text = "Intro https://a.com\n\n```sh\ncurl https://b.com\n```\n| H |\n|---|\n| https://c.com |\n\nEnd https://d.com";
-  const { splitBlocks } = await import("../mods/flockbook/blocks.js");
+  const { splitBlocks } = await import("../mods/loomr-flockbook/blocks.js");
   const blocks = [0, null, null, splitBlocks(text).at(-1).start];
   const links = ["https://a.com", "https://b.com", "https://c.com", "https://d.com"].map((u, i) => at(text, u, "link", blocks[i]));
   const v = views(markdownView("r1", text, T, 600, 1, links));
@@ -105,7 +105,7 @@ test("a link without `block` (an older helper, a cached row) stays text", () => 
 
 test("a link is written only in the block its `block` names", async () => {
   const text = "Intro https://a.com\n\n```sh\nx\n```\nEnd https://d.com";
-  const { splitBlocks } = await import("../mods/flockbook/blocks.js");
+  const { splitBlocks } = await import("../mods/loomr-flockbook/blocks.js");
   const end = splitBlocks(text).at(-1).start;
   const wrong = [at(text, "https://a.com", "link", end), at(text, "https://d.com", "link", 0)];
   for (const x of views(markdownView("r", text, T, 600, 1, wrong))) assert.ok(!x.text.includes("]("), x.text);

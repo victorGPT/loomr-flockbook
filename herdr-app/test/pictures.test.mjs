@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitSize, stripLayout, stripHit, imageSource, drawable, showsPictures, PictureLoader, BUSY, STALE_MS } from "../mods/flockbook/pictures.js";
-import { PIC_H, PIC_FOLDED_H, PIC_GAP, MORE_W } from "../mods/flockbook/metrics.js";
+import { fitSize, stripLayout, stripHit, imageSource, drawable, showsPictures, PictureLoader, BUSY, STALE_MS } from "../mods/loomr-flockbook/pictures.js";
+import { PIC_H, PIC_FOLDED_H, PIC_GAP, MORE_W } from "../mods/loomr-flockbook/metrics.js";
 
 const pic = (width, height, n = 0) => ({ digest: `d${n}`, offset: n, index: 0, width, height });
 

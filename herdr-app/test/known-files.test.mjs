@@ -34,7 +34,7 @@ test("from git: each release from v0.7.0, main between them, and the files as th
   assert.equal(t.get(`layouts/flockbook.json\t${sha(v070)}`), "v0.7.0");
   const v080 = execFileSync("git", ["show", "v0.8.0:herdr-app/mods/flockbook/helpercard.js"], { cwd: repo });
   assert.equal(t.get(`mods/flockbook/helpercard.js\t${sha(v080)}`), "v0.8.0");
-  for (const p of ["layouts/flockbook.json", "mods/flockbook/main.js", "themes/flockbook.json"]) {
+  for (const p of ["layouts/loomr-flockbook.json", "mods/loomr-flockbook/main.js", "themes/flockbook.json"]) {
     assert.ok(t.has(`${p}\t${sha(readFileSync(join(repo, "herdr-app", p)))}`), `${p} as it is now`);
   }
   for (const [k, v] of t) {

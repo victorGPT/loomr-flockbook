@@ -5,11 +5,11 @@ import { fake, reset } from "./stub/herdr.mjs";
 import { textOf, calls, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView } from "../mods/flockbook/chat.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
-import { KEY_FIND, KEY_SCREEN, KEY_WIN_H } from "../mods/flockbook/state.js";
-import { textY } from "../mods/flockbook/estimate.js";
-import { placement, findColumn, KEY_FIND_ON, PANEL_W } from "../mods/flockbook/resources.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { KEY_FIND, KEY_SCREEN, KEY_WIN_H } from "../mods/loomr-flockbook/state.js";
+import { textY } from "../mods/loomr-flockbook/estimate.js";
+import { placement, findColumn, KEY_FIND_ON, PANEL_W } from "../mods/loomr-flockbook/resources.js";
 
 const jlEnd = (cmd, end, ...lines) => ({ code: 0, stdout: [{ type: "header", protocol: 1, sidecar: "0.1.0", command: cmd }, ...lines, { type: "end", ok: true, ...end }]
   .map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
@@ -44,7 +44,7 @@ function helper(asked) {
   };
 }
 
-const keyTimer = (cx) => cx.timers.find((t) => t.ms === 80);
+const keyTimer = (cx) => ({ f: (c) => cx.timers.filter((t) => t.ms === 80).forEach((t) => t.f(c)) });
 
 test("⌘F opens the bar; a search counts and marks; Enter jumps into an older part; Esc goes back to the newest", async () => {
   const asked = []; helper(asked);
@@ -102,7 +102,7 @@ test("⌘F on another screen does nothing: a hidden box must not take the keyboa
   const asked = []; helper(asked);
   const cx = fakeCx(); const v = new ChatView(cx);
   await cx.settle();
-  fake.shared[KEY_SCREEN] = "overview";
+  fake.shared[KEY_SCREEN] = "tab";
   fake.shared[KEY_FIND] = { c: "find", at: 4 };
   keyTimer(cx).f(cx); await cx.settle();
   assert.equal(v.findBar.on, false);

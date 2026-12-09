@@ -81,7 +81,7 @@ export class FindBar {
     this.drop();
     chat.split = null;
     if (f) closeWindow(f);
-    const i = o && !o.follow && f ? f.rows.findIndex((r) => r.id === o.row) : -1;
+    const i = o && !o.follow && f ? chat.shownIndex(o.row) : -1;
     if (i >= 0) { chat.follow = false; chat.scroll.scroll_to_item(chat.itemAt(i), "top"); }
     else { chat.follow = true; chat.toNewest(); }
     this.input.blur?.();
@@ -133,9 +133,9 @@ export class FindBar {
     const s = this.s, m = s && current(s), chat = this.chat, f = chat.feed();
     if (!m || !f || f.address !== s.address) return;
     const seek = () => {
-      const i = f.rows.findIndex((r) => r.id === m.row);
+      const i = chat.shownIndex(m.row);
       if (i < 0) return false;
-      const r = f.rows[i];
+      const r = chat.shownRows(f)[i];
       if (r.k === "user" && r.from != null) chat.open.add(r.id);
       chat.follow = false; chat.reveal(i, m.start);
       return true;

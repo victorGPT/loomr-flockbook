@@ -14,7 +14,8 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
             continue;
         }
         // herdr-app writes jsconfig.json and *.d.ts at a mod's top level (herdr-app/.gitignore); never ours.
-        let generated = p.parent() == Some(base.join("mods/flockbook").as_path()) && (name == "jsconfig.json" || name.ends_with(".d.ts"));
+        let generated = (p.parent() == Some(base.join("mods/flockbook").as_path()) || p.parent() == Some(base.join("mods/loomr-flockbook").as_path()))
+            && (name == "jsconfig.json" || name.ends_with(".d.ts"));
         if name == ".DS_Store" || generated {
             continue;
         }
@@ -26,7 +27,9 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
 fn main() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../herdr-app");
     assert!(base.join("keys.json").is_file(), "herdr-app/ must sit next to xplat/");
-    let mut files = vec![("layouts/flockbook.json".to_string(), base.join("layouts/flockbook.json"))];
+    let layout_rel = if base.join("layouts/loomr-flockbook.json").is_file() { "layouts/loomr-flockbook.json" } else { "layouts/flockbook.json" };
+    let mod_rel = if base.join("mods/loomr-flockbook").is_dir() { "mods/loomr-flockbook" } else { "mods/flockbook" };
+    let mut files = vec![(layout_rel.to_string(), base.join(layout_rel))];
     let themes = base.join("themes");
     println!("cargo:rerun-if-changed={}", themes.display());
     let mut names: Vec<_> = fs::read_dir(&themes).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
@@ -34,7 +37,7 @@ fn main() {
     for p in names {
         files.push((format!("themes/{}", p.file_name().unwrap().to_string_lossy()), p));
     }
-    walk(&base.join("mods/flockbook"), &base, &mut files);
+    walk(&base.join(mod_rel), &base, &mut files);
     files.sort();
     let mut src = String::from("/// Every file `install` puts in the home, as (path relative to the home, bytes), sorted by path.\npub static FILES: &[(&str, &[u8])] = &[\n");
     for (rel, p) in &files {

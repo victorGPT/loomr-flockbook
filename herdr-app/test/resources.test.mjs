@@ -4,13 +4,15 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/flockbook/resources.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
-import { TopView, command } from "../mods/flockbook/top.js";
-import { ChatView } from "../mods/flockbook/chat.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { command } from "../mods/loomr-flockbook/top.js";
+import { SideView } from "../mods/loomr-flockbook/side.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
+import { KEY_SCREEN, KEY_SIDEBAR, KEY_WIN_H } from "../mods/loomr-flockbook/state.js";
 import { calls } from "./stub/ui.mjs";
 import { readFileSync } from "node:fs";
-import { columnWidth } from "../mods/flockbook/estimate.js";
+import { columnWidth } from "../mods/loomr-flockbook/estimate.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (cmd) => ({ type: "header", protocol: 1, sidecar: "0.1.0", cmd });
@@ -187,10 +189,10 @@ test("the window: under the bar's right edge, or a drawer down to the input in a
 
 test("⌘⇧R toggles the window; one left from before a restart does not count as open", () => {
   fake.shared[R.KEY_ON] = true;
-  fake.shared[R.KEY_WIN_W] = 1000; fake.shared["flockbook.window.height"] = 800;
+  fake.shared[R.KEY_WIN_W] = 1000; fake.shared[KEY_WIN_H] = 800;
   command("resources");
   const spec = log.overlays.at(-1);
-  assert.deepEqual([spec.mod, spec.kind, spec.frame, spec.key, spec.props.view, spec.width], ["flockbook", "window", "none", undefined, "resources", 320]);
+  assert.deepEqual([spec.mod, spec.kind, spec.frame, spec.key, spec.props.view, spec.width], ["loomr-flockbook", "window", "none", undefined, "resources", 320]);
   assert.deepEqual(spec.at, { x: 1000 - 320 - 12, y: 60 });
   assert.equal(fake.shared[R.KEY_OPEN], "o1");
   command("resources");
@@ -201,7 +203,7 @@ test("⌘⇧R toggles the window; one left from before a restart does not count 
   command("resources");
   assert.equal(fake.shared[R.KEY_OPEN], "o1", "opened, not closed");
   // The sidebar's width counts: the window is the bar plus the sidebar.
-  fake.shared[R.KEY_OPEN] = null; fake.shared["flockbook.sidebar"] = true; fake.shared[R.KEY_SIDE_W] = 240;
+  fake.shared[R.KEY_OPEN] = null; fake.shared[KEY_SIDEBAR] = true; fake.shared[R.KEY_SIDE_W] = 240;
   command("resources");
   assert.deepEqual(log.overlays.at(-1).at, { x: 1240 - 320 - 12, y: 60 });
   // An older helper: the key does nothing.
@@ -296,11 +298,11 @@ test("a click on a web address row opens it with the click's cx", async () => {
 test("the chat scrolls to the row once, for its own agent", () => {
   const chat = new ChatView(fakeCx());
   const f = chat.feed();
-  f.rows = [{ id: "r1", k: "user" }, { id: "r2", k: "assistant" }];
+  f.rows = [{ id: "r1", k: "user", text: "hi" }, { id: "r2", k: "assistant", text: "see docs" }];
   f.loaded = true; f.path = "/logs/s.jsonl"; f.start = 0; f.first = true;   // read: the jump waits for the first read
   calls.length = 0;
   fake.shared[R.KEY_JUMP] = { terminal: "t1", row: "r2", at: 5 };
-  chat.screen = "chat"; fake.shared["flockbook.screen"] = "chat";
+  chat.screen = "chat"; fake.shared[KEY_SCREEN] = "chat";
   chat.tick(fakeCx());
   assert.deepEqual(calls.filter((c) => c[0] === "scroll_to_item"), [["scroll_to_item", 1, "top"]]);
   calls.length = 0;
@@ -311,13 +313,13 @@ test("the chat scrolls to the row once, for its own agent", () => {
   assert.deepEqual(calls.filter((c) => c[0] === "scroll_to_item"), [], "another agent's row");
 });
 
-test("the bar: a Resources button with a badge, only with a helper that has the command", () => {
-  let el = new TopView(fakeCx()).render(fakeCx());
+test("the sidebar: a Resources button with a badge, only with a helper that has the command", () => {
+  let el = new SideView(fakeCx()).render(fakeCx());
   assert.equal(byId(el, "resources"), null, "an older helper: no button");
   fake.shared[R.KEY_ON] = true;
   R.putData({ terminal: "t1", cursor: "c", items: [{ ...res("a", "link", 50) }, { ...res("b", "link", 40) }], at: 1 });
   fake.shared[R.seenKey("t1")] = 45;
-  el = new TopView(fakeCx()).render(fakeCx());
+  el = new SideView(fakeCx()).render(fakeCx());
   assert.ok(byId(el, "resources"));
   assert.equal(textOf(byId(el, "resources-badge")), "1");
   assert.ok(byId(el, "resources")._a.tooltip.includes("⌘⇧R"));
@@ -367,7 +369,7 @@ test("the window's width: the room right of the column less 24 and 12, 260 to 32
 });
 
 test("the window placed now ends above the chat input's height (chat.js keeps it)", () => {
-  fake.shared[R.KEY_INPUT_H] = 150; fake.shared[R.KEY_WIN_W] = 1470; fake.shared["flockbook.window.height"] = 900;
+  fake.shared[R.KEY_INPUT_H] = 150; fake.shared[R.KEY_WIN_W] = 1470; fake.shared[KEY_WIN_H] = 900;
   R.putData({ terminal: "t1", cursor: "c", items: Array.from({ length: 30 }, (_, i) => res(`i${i}`, "link", 50 - i)), at: 1 });
   const p = R.placeNow();
   assert.ok(p.at.y + p.height <= 900 - 150 - 12, `bottom ${p.at.y + p.height}`);
@@ -397,7 +399,7 @@ test("refit: only a real change reopens; it does not shrink under the pointer", 
 });
 
 test("the open window: the item count and the shown agent do not reopen it; a wider window does, in place, the keyboard not taken, dots kept", () => {
-  fake.shared[R.KEY_WIN_W] = 1400; fake.shared["flockbook.window.height"] = 900;
+  fake.shared[R.KEY_WIN_W] = 1400; fake.shared[KEY_WIN_H] = 900;
   const v = view([res("a", "link", 50)], { seen: 10 });
   fake.shared[R.KEY_FRAME] = R.placement(1400, 900, 1, 1);
   fake.shared[R.KEY_RUN] = R.RUN;
@@ -428,7 +430,7 @@ test("the open window: the item count and the shown agent do not reopen it; a wi
 });
 
 test("the window moves where the chat made room: a wider window, a second refit (Codex round 1 High)", () => {
-  fake.shared[R.KEY_WIN_W] = 1100; fake.shared["flockbook.window.height"] = 900; fake.shared[R.KEY_ON] = true;
+  fake.shared[R.KEY_WIN_W] = 1100; fake.shared[KEY_WIN_H] = 900; fake.shared[R.KEY_ON] = true;
   R.putData({ terminal: "t1", cursor: "c1", items: [res("a", "link", 50)], at: 1 });
   command("resources");
   assert.deepEqual(log.shown.at(-1).at, { x: 1100 - 332, y: 60 });
@@ -486,7 +488,7 @@ test("row actions use icons that say what they do", () => {
   assert.match(iconOf("res-close"), /\/icons\/close\.svg$/, "close the window: still the ×");
   assert.deepEqual(["res-jump-a", "res-copy-a", "res-remove-a"].map((id) => byId(el, id)._a.tooltip), ["Show in chat", "Copy", "Remove from list"]);
   for (const name of ["message", "copy", "eye-off"]) {
-    const s = readFileSync(new URL(`../mods/flockbook/icons/${name}.svg`, import.meta.url), "utf8");
+    const s = readFileSync(new URL(`../mods/loomr-flockbook/icons/${name}.svg`, import.meta.url), "utf8");
     assert.match(s, /Lucide.*ISC/, `${name}: says where it is from`);
     assert.match(s, /viewBox="0 0 24 24"/);
     assert.match(s, /stroke-width="2\.2"/, `${name}: as thin as the other icons (1.5 of 16)`);
@@ -551,7 +553,7 @@ test("the input's height measured on the rendered chat moves the window's bottom
   assert.ok(wrap?._h.on_size_change, "the measured element has the stable id Herdr needs for on_size_change");
   assert.ok(byId(wrap, "composer"), "it holds the chat input");
   R.putData({ terminal: "t1", cursor: "c", items: Array.from({ length: 40 }, (_, i) => res(`i${i}`, "link", 50 - i)), at: 1 });
-  fake.shared["flockbook.window.height"] = 900;
+  fake.shared[KEY_WIN_H] = 900;
   for (const [winW, inputH] of [[700, 150], [700, 270], [800, 150], [1470, 270]]) {
     fake.shared[R.KEY_WIN_W] = winW;
     wrap._h.on_size_change({ width: winW, height: inputH }, cx);
@@ -562,7 +564,7 @@ test("the input's height measured on the rendered chat moves the window's bottom
 
 test("the window open or closed: the rendered chat is the same, and the input keeps its size (Codex R1 High)", async () => {
   const closed = geo((await chatTree()).root);
-  fake.shared[R.KEY_WIN_W] = 1100; fake.shared["flockbook.window.height"] = 900; fake.shared[R.KEY_INPUT_H] = 150;
+  fake.shared[R.KEY_WIN_W] = 1100; fake.shared[KEY_WIN_H] = 900; fake.shared[R.KEY_INPUT_H] = 150;
   fake.shared[R.KEY_FRAME] = R.placement(1100, 900, 5, 2, 1100, 150);
   fake.shared[R.KEY_OPEN] = "o1"; fake.shared[R.KEY_RUN] = R.RUN;
   assert.equal(R.openFrame() !== null, true, "the window counts as open");

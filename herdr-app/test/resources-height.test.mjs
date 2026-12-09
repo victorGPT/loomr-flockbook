@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/flockbook/resources.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
 
 const res = (id, kind, last_ts, target = `https://x.com/${id}`) => ({ id, kind, target, title: id, detail: "x.com", row: `r-${id}`, first_ts: last_ts, last_ts, mentions: 1, exists: true });
 
@@ -29,7 +29,7 @@ test("placement: the same height for any count, from y 60 to 12 px above the inp
 });
 
 test("the open window keeps its size when its list changes: empty, more items, every group folded, a group shown in full", () => {
-  fake.shared[R.KEY_WIN_W] = 1400; fake.shared["flockbook.window.height"] = 900; fake.shared[R.KEY_INPUT_H] = 150;
+  fake.shared[R.KEY_WIN_W] = 1400; fake.shared["loomr-flockbook.window.height"] = 900; fake.shared[R.KEY_INPUT_H] = 150;
   R.putData({ terminal: "t1", cursor: "c", items: [], at: 1 });
   const empty = R.placeNow();
   R.putData({ terminal: "t1", cursor: "c", items: Array.from({ length: 80 }, (_, i) => res(`i${i}`, i % 2 ? "link" : "pr", 100 - i)), at: 1 });

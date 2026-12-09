@@ -1,0 +1,77 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "loomr-flockbook",
+  "titlebar": "none",
+  "traffic_lights": [18, 22],
+  "background": "canvas",
+  "theme": {
+    "light": "flockbook-light",
+    "dark": "flockbook"
+  },
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": { "px": 250 },
+      "min": 220,
+      "max": 320,
+      "hidden": false,
+      "background": "chrome",
+      "divider": { "width": 1, "color": "border" },
+      "children": [
+        {
+          "id": "side",
+          "type": "block",
+          "window_drag": true,
+          "content": {
+            "mod": "loomr-flockbook",
+            "props": { "view": "side" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "resizable": false,
+      "children": [
+        {
+          "id": "screen",
+          "type": "stack",
+          "active": "chat",
+          "children": [
+            {
+              "id": "chat",
+              "type": "block",
+              "content": {
+                "mod": "loomr-flockbook",
+                "props": { "view": "chat" }
+              }
+            },
+            {
+              "id": "tab",
+              "type": "column",
+              "children": [
+                {
+                  "id": "tab-panes",
+                  "type": "block",
+                  "padding": 8,
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 6,
+                      "radius": 8,
+                      "border": { "width": 1, "color": "border" },
+                      "focus": { "width": 1, "color": "muted" }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

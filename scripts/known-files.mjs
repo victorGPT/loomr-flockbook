@@ -13,7 +13,7 @@
 // `<tag>+main` (main after that release).
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,9 +31,9 @@ const cmpVer = (a, b) => { const x = a.slice(1).split(".").map(Number), y = b.sl
 
 // The same choice as xplat/flockbook-modfeed/build.rs: what the install puts in a home.
 export function installed(rel) {
-  if (rel === "layouts/flockbook.json") return true;
+  if (rel === "layouts/flockbook.json" || rel === "layouts/loomr-flockbook.json") return true;
   if (/^themes\/[^/]+\.json$/.test(rel)) return true;
-  if (!rel.startsWith("mods/flockbook/")) return false;
+  if (!rel.startsWith("mods/flockbook/") && !rel.startsWith("mods/loomr-flockbook/")) return false;
   const name = rel.split("/").pop(), top = rel.split("/").length === 3;
   if (name === ".DS_Store") return false;
   return !(top && (name === "jsconfig.json" || name.endsWith(".d.ts")));
@@ -73,9 +73,13 @@ function treeNow() {
       else { const rel = relative(base, p).split(sep).join("/"); if (installed(rel)) out.set(rel, readFileSync(p)); }
     }
   };
-  walk(join(base, "layouts")); walk(join(base, "themes")); walk(join(base, "mods", "flockbook"));
+  walk(join(base, "layouts")); walk(join(base, "themes"));
+  for (const mod of ["loomr-flockbook", "flockbook"]) {
+    const dir = join(base, "mods", mod);
+    if (existsSync(dir)) walk(dir);
+  }
   // The layouts folder may hold other people's layouts in a dev checkout: only ours counts.
-  for (const k of [...out.keys()]) if (k.startsWith("layouts/") && k !== "layouts/flockbook.json") out.delete(k);
+  for (const k of [...out.keys()]) if (k.startsWith("layouts/") && k !== "layouts/flockbook.json" && k !== "layouts/loomr-flockbook.json") out.delete(k);
   return out;
 }
 
@@ -84,7 +88,7 @@ const blobSums = new Map();
 function treeAt(commit) {
   const rows = git(["ls-tree", "-r", commit]).toString().split("\n").filter(Boolean)
     .map((l) => { const [meta, name] = l.split("\t"); return { blob: meta.split(" ")[2], name }; });
-  const folder = FOLDERS.find((f) => rows.some((r) => r.name === `${f}/layouts/flockbook.json`));
+  const folder = FOLDERS.find((f) => rows.some((r) => r.name === `${f}/layouts/flockbook.json` || r.name === `${f}/layouts/loomr-flockbook.json`));
   if (!folder) return new Map();
   const out = new Map();
   for (const { blob, name } of rows) {

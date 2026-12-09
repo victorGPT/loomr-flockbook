@@ -1,21 +1,17 @@
-// Flockbook for herdr-app: one mod, four views. The layout picks the view with props.view
-// ("top", "side", "chat", "needs", "overview"; "settings" is the settings dialog). One folder, because a mod cannot import another mod's files.
+// Loomr Flockbook for herdr-app: one native mod, layout picks props.view ("side", "chat", "termbar", "menu", "settings", "resources", "viewer").
 import { View, div } from "gpui-kit";
 import { theme, props } from "herdr";
-import { TopView } from "./top.js";
 import { SideView } from "./side.js";
 import { ChatView } from "./chat.js";
-import { NeedsView } from "./needs.js";
 import { TermBar } from "./termbar.js";
-import { OverviewView } from "./overview.js";
 import { MenuView } from "./menu.js";
 import { SettingsView } from "./settings.js";
 import { ResourcesView } from "./resources.js";
 import { ViewerView } from "./viewer.js";
 
-const VIEWS = { top: TopView, side: SideView, chat: ChatView, needs: NeedsView, termbar: TermBar, overview: OverviewView, menu: MenuView, settings: SettingsView, resources: ResourcesView, viewer: ViewerView };
+const VIEWS = { side: SideView, chat: ChatView, termbar: TermBar, menu: MenuView, settings: SettingsView, resources: ResourcesView, viewer: ViewerView };
 
-export default class Flockbook extends View {
+export default class LoomrFlockbook extends View {
   // The block's props come from props(); init's first argument is not them.
   init(_props, cx) {
     const name = props()?.view;
@@ -30,6 +26,6 @@ export default class Flockbook extends View {
     if (this.view) return this.view.render(cx);
     const t = theme();
     return div().size_full().p(12).text_color(t.muted)
-      .child(`Flockbook: unknown view "${this.name}". Use one of ${Object.keys(VIEWS).join(", ")}.`);
+      .child(`loomr-flockbook: unknown view "${this.name}". Use one of ${Object.keys(VIEWS).join(", ")}.`);
   }
 }

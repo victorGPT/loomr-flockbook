@@ -5,8 +5,8 @@
 // in the default app.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, shared, setShared, openOverlay, closeOverlay, appHome, settings } from "herdr";
-import { icon } from "./state.js";
+import { theme, props, shared, setShared, openOverlay, closeOverlay, appHome } from "herdr";
+import { icon, appZoom } from "./state.js";
 import { drawable, fitSize, imageSource } from "./pictures.js";
 import * as sidecar from "./sidecar.js";
 
@@ -16,8 +16,6 @@ export const VIEW_SIDE = 2048;
 // Room around the picture: for the arrows at the sides, the close button above and the counter below.
 export const SIDE = 64, TOP = 56, BOTTOM = 56;
 const BTN = 36;
-// Herdr's zoom: on_size_change gives window px, the layout is in px as written (gpui-kit.d.ts ScrollPosition).
-const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
 // A size from on_size_change in layout px.
 export const layoutSize = (sz, zoom = 1) => ({ w: Math.round((sz?.width ?? 0) / zoom), h: Math.round((sz?.height ?? 0) / zoom) });
 
@@ -90,7 +88,7 @@ export class ViewerState {
 export function openViewer(log, pics, i) {
   if (!log || !drawable(pics).length) return null;
   const old = shared(KEY_VIEWER);
-  const id = openOverlay({ mod: "flockbook", props: { view: "viewer", log, pics: drawable(pics), i }, kind: "window", frame: "none",
+  const id = openOverlay({ mod: "loomr-flockbook", props: { view: "viewer", log, pics: drawable(pics), i }, kind: "window", frame: "none",
     at: { x: 0, y: 0 }, width: 1, height: 1 });
   setShared(KEY_VIEWER, id);
   if (old && old !== id) closeOverlay(old);

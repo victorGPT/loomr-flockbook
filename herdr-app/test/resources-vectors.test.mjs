@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import * as R from "../mods/flockbook/resources.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
 
 // The shared Resources vectors (Tests/Fixtures/resources/vectors.json): the Mac app puts a row in the same group.
 const v = JSON.parse(readFileSync(new URL("../../Tests/Fixtures/resources/vectors.json", import.meta.url), "utf8"));

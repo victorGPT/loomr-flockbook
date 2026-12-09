@@ -1,0 +1,293 @@
+// Native loomr-flockbook integration & unit tests (runs under both `bun test` and `npm test`).
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { fake, log, reset } from "./stub/herdr.mjs";
+import { textOf, byId, lastList } from "./stub/ui.mjs";
+import { fakeCx } from "./fake-cx.mjs";
+import { agent, space } from "./fixtures.mjs";
+import {
+  FOLD, isFoldId, visibleRows, foldLabel, shownIndexOf, pureFor, orchestrators, guardedTerminals,
+  realName, engineOf, agentTitle, tabTitle, orchestratorFirst, mergeQuoteText, mergeSkills, fuzzyCommands,
+} from "../mods/loomr-flockbook/pure.js";
+import { KEY_QUOTE, applyComposerQuote } from "../mods/loomr-flockbook/loomr.js";
+import { Composer, matchCommands } from "../mods/loomr-flockbook/composer.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
+import { SideView } from "../mods/loomr-flockbook/side.js";
+import { SettingsView, SECTIONS } from "../mods/loomr-flockbook/settings.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import { KEY_SIDEBAR } from "../mods/loomr-flockbook/state.js";
+import * as R from "../mods/loomr-flockbook/resources.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(here, "..", "..");
+const modDir = join(here, "..", "mods", "loomr-flockbook");
+
+const me = (id, text) => ({ id, k: "user", text });
+const note = (id, from = "t2 docs-worker") => ({ id, k: "user", from, text: "<hc from> 协作 " + id });
+const tools = (id, calls = 1) => ({ id, k: "tools", chips: [{ text: "Bash", calls: Array.from({ length: calls }, (_, i) => ({ name: "Bash", done: true, i })) }] });
+const tool = (id) => ({ id, k: "tool", text: "Read" });
+const say = (id, text = "汇报 " + id) => ({ id, k: "assistant", text });
+const freeze = (o) => { for (const v of Object.values(o)) if (v && typeof v === "object") freeze(v); return Object.freeze(o); };
+const ids = (rows) => rows.map((r) => r.id);
+const real = (rows) => rows.filter((r) => r.k !== "fold");
+
+const TERMS = [
+  { address: "t237", agent: "antigravity", cwd: "/Users/victor/nawaban", state: "live" },
+  { address: "t22r", agent: "antigravity", cwd: "/Users/victor/nawaban", name: "nawaban-100x-agy", state: "live" },
+  { address: "t2df", agent: "antigravity", cwd: "/Users/victor/nawaban", state: "live" },
+  { address: "t2kq", agent: "claude-code", cwd: "/Users/victor/loomr-orch", name: "loomr-orch-worker", parent: "t237", state: "live" },
+  { address: "t1fh", agent: "claude-code", cwd: "/Users/victor/roubao", state: "live" },
+  { address: "t21y", agent: "claude-code", cwd: "/Users/victor/roubao-site-v2", name: "roubao-site-v2", parent: "t1fh", state: "live" },
+  { address: "t3aa", agent: "claude-code", cwd: "/Users/victor/solo", state: "live" },
+];
+const AGY = { key: "antigravity", name: "Antigravity" }, CC = { key: "claude", name: "Claude Code" };
+const mkAgent = (address, sp, program, tab_name = "1", extra = {}) => ({
+  address, space: sp, space_name: sp, program, app: null, tab: `${sp}/${tab_name}`, tab_name, pane_name: null, ...extra,
+});
+const AGENTS = [
+  mkAgent("hc:t237", "nawaban", AGY, "5"),
+  mkAgent("hc:t22r", "nawaban", AGY, "3"),
+  mkAgent("hc:t2df", "nawaban", AGY, "4"),
+  mkAgent("hc:t2kq", "nawaban", CC, "5"),
+  mkAgent("hc:t1fh", "roubao", CC, "1"),
+  mkAgent("hc:t21y", "roubao", CC, "roubao-site-v2"),
+  mkAgent("hc:t3aa", "solo", CC, "1"),
+];
+const termOf = (a) => TERMS.find((k) => "hc:" + k.address === a.address);
+
+beforeEach(() => {
+  reset(); forgetCommands(); R.forgetResources(); R.forgetCache();
+});
+
+test("pure.js: orchestrator folds <hc> notes and tool calls; owner messages and assistant reports stay in order", () => {
+  const rows = freeze([me("q1"), note("n1"), tools("t1", 3), note("n2"), tool("t2"), tools("t3", 1), say("a1"), me("q2"), say("a2")]);
+  const out = visibleRows(rows, { pure: true });
+  assert.deepEqual(ids(out), ["q1", FOLD + "n1", "a1", "q2", "a2"]);
+  const f = out[1];
+  assert.equal(isFoldId(f.id), true);
+  assert.deepEqual([f.k, f.count, f.notes, f.tools, ids(f.items)], ["fold", 5, 2, 5, ["n1", "t1", "n2", "t2", "t3"]]);
+  assert.equal(foldLabel(f), "已静默处理 2 条协作 · 5 次工具调用 ▾");
+  assert.equal(foldLabel(f, true), "已静默处理 2 条协作 · 5 次工具调用 ▴");
+  assert.equal(foldLabel({ notes: 0, tools: 4 }), "已静默处理 4 次工具调用 ▾");
+});
+
+test("pure.js: interleaved <hc> notes, blank assistant placeholders, and in-place fold expansion", () => {
+  const rows = freeze([me("q1"), say("a1-start"), note("n1"), tools("t1"), say("blank", " \n "), note("n2"), say("a1-end")]);
+  const before = JSON.stringify(rows);
+  const closed = visibleRows(rows, { pure: true });
+  assert.deepEqual(ids(closed), ["q1", "a1-start", FOLD + "n1", "a1-end"]);
+  assert.equal(closed[2].count, 3);
+  const open = visibleRows(rows, { pure: true, expandedFolds: new Set([FOLD + "n1"]) });
+  assert.deepEqual(ids(open), ["q1", "a1-start", FOLD + "n1", "n1", "t1", "n2", "a1-end"]);
+  assert.equal(open[3], rows[2], "keeps original row reference for WeakMap height cache");
+  assert.equal(shownIndexOf(closed, "t1"), 2);
+  assert.equal(shownIndexOf(open, "t1"), 4);
+  assert.equal(shownIndexOf(closed, "missing"), -1);
+  assert.equal(visibleRows(rows, { pure: false }), rows);
+  assert.equal(JSON.stringify(rows), before);
+});
+
+test("pure.js property: 2000 random feeds preserve all projection invariants", () => {
+  let seed = 7;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n);
+  const kinds = [
+    (i) => me("u" + i), (i) => note("n" + i), (i) => tools("t" + i, 1 + rnd(4)), (i) => tool("x" + i),
+    (i) => say("a" + i), (i) => say("b" + i, ""), (i) => ({ id: "s" + i, k: "sep", text: "—" }),
+    (i) => ({ id: "p" + i, k: "perm", perm: { state: "pending" } }),
+  ];
+  for (let run = 0; run < 2000; run++) {
+    const rows = freeze(Array.from({ length: rnd(30) }, (_, i) => kinds[rnd(kinds.length)](i)));
+    const noise = (r) => (r.k === "user" && r.from != null) || r.k === "tools" || r.k === "tool";
+    const blank = (r) => r.k === "assistant" && !r.text.trim();
+    const out = visibleRows(rows, { pure: true });
+    assert.deepEqual(ids(real(out)), ids(rows.filter((r) => !noise(r) && !blank(r))));
+    assert.deepEqual(out.filter((r) => r.k === "fold").flatMap((f) => ids(f.items)), ids(rows.filter(noise)));
+    for (let i = 1; i < out.length; i++) assert.ok(!(out[i].k === "fold" && out[i - 1].k === "fold"));
+    const all = new Set(out.filter((r) => r.k === "fold").map((r) => r.id));
+    assert.deepEqual(ids(real(visibleRows(rows, { pure: true, expandedFolds: all }))), ids(rows.filter((r) => !blank(r))));
+    assert.equal(visibleRows(rows, { pure: false }), rows);
+  }
+});
+
+test("orchestrator detection, pureFor, naming, engine subtitle and orchestratorFirst ordering", () => {
+  const orch = orchestrators(AGENTS, TERMS);
+  assert.deepEqual([...orch].sort(), ["t1fh", "t237", "t3aa"]);
+  assert.ok(orchestrators(AGENTS, TERMS, new Set(["t22r"])).has("t22r"));
+  assert.ok(!orchestrators(AGENTS, TERMS, new Set(["t2kq"])).has("t2kq"), "a worker is never an orchestrator");
+  const dead = TERMS.map((k) => (k.parent === "t1fh" ? { ...k, state: "exited" } : k));
+  assert.ok(!orchestrators([...AGENTS, mkAgent("hc:t9", "roubao", CC)], dead).has("t1fh"));
+  assert.deepEqual(guardedTerminals('{"terminal":"t1fh"}\n{"terminal":"hc:t22r"}\nbad\n{}\n'), new Set(["t1fh", "t22r"]));
+
+  assert.equal(pureFor(orch.has("t237")), true);
+  assert.equal(pureFor(orch.has("t237"), false), false);
+  assert.equal(pureFor(orch.has("t2kq"), true), false, "worker never folds");
+
+  const titles = AGENTS.map((a) => agentTitle(a, termOf(a), { orchestrator: orch.has(a.address.slice(3)) }));
+  assert.deepEqual(titles, ["编排者", "nawaban-100x-agy", "Antigravity", "loomr-orch-worker", "编排者", "roubao-site-v2", "编排者"]);
+  assert.equal(agentTitle(mkAgent("hc:x", "nawaban", CC), { cwd: "/w/nawaban-hotfix" }, { orchestrator: true }), "nawaban-hotfix");
+  assert.equal(agentTitle(mkAgent("hc:x", "nawaban", CC, "1", { pane_name: "审稿" }), { cwd: "/w/nawaban-hotfix" }), "审稿");
+  assert.deepEqual(["5", "tb3", "Antigravity", "Claude Code", "claude", "agy", " ", null].map((s) => realName(s)), Array(8).fill(null));
+  assert.deepEqual([engineOf(null, TERMS[0]), engineOf(null, TERMS[3]), engineOf({ app: "codex" }, null)], ["agy", "claude", "codex"]);
+  assert.equal(tabTitle({ id: "nawaban/5", name: "5", named: false }, AGENTS[0], TERMS[0], { orchestrator: true }), "编排者");
+  assert.equal(tabTitle({ id: "y", name: "Antigravity", named: true }, AGENTS[1], TERMS[1]), "nawaban-100x-agy");
+  assert.deepEqual(orchestratorFirst(["1", "2", "3"].map((id) => ({ id })), (t) => t.id === "3").map((t) => t.id), ["3", "1", "2"]);
+});
+
+test("matchCommands & mergeSkills: prefix-first + case-insensitive substring fuzzy matching and full skill merge", async () => {
+  const builtins = [{ name: "review", args: ["a"], source: "builtin" }, { name: "model", source: "builtin" }];
+  const skills = [
+    { name: "review", source: "skill" },
+    { name: "code-review", description: "Code review skill", source: "skill" },
+    { name: "adversarial-code-review", description: "Adversarial review", source: "skill" },
+    { name: "ego-browser", description: "Browser automation", source: "skill" },
+    ...Array.from({ length: 126 }, (_, i) => ({ name: `skill-${String(i).padStart(3, "0")}`, source: "skill" })),
+  ];
+  const merged = mergeSkills(builtins, skills);
+  assert.equal(merged.length, 131);
+  assert.deepEqual(merged[0].args, ["a"], "helper entry wins on name clash");
+  assert.deepEqual(fuzzyCommands(merged, "review").map((c) => c.name), ["review", "code-review", "adversarial-code-review"]);
+  assert.deepEqual(matchCommands(merged, "review").map((c) => c.name), ["review", "code-review", "adversarial-code-review"]);
+  assert.deepEqual(matchCommands(merged, "EGO").map((c) => c.name), ["ego-browser"]);
+  assert.deepEqual(matchCommands(merged, "099").map((c) => c.name), ["skill-099"]);
+
+  // End-to-end Composer.loadCommands merges sidecar commands with `loomr skills --cwd <dir> --json`.
+  const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
+  const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
+  const end = { type: "end", ok: true };
+  fake.spaces = [space()];
+  fake.agents = [agent("t1", "idle")];
+  fake.panes = [{ terminal: "t1", cwd: "/w/proj", branch: "main" }];
+  let skillCall = null;
+  fake.exec = (cmd, args) => {
+    if (cmd === "loomr" && args[0] === "skills") { skillCall = args; return { code: 0, stdout: JSON.stringify({ ok: true, skills }), stderr: "" }; }
+    if (args[0] === "version") return jl(header("version"), { type: "version", commands: ["version", "commands"] }, end);
+    if (args[0] === "commands") return jl(header("commands"), { type: "commands", agent: "claude", commands: builtins, screens: [] }, end);
+    return jl(header(args[0]), end);
+  };
+  const cx = fakeCx(); const c = new Composer(cx);
+  c.box(fake.agents[0]);
+  await c.loadCommands(cx);
+  assert.deepEqual(skillCall, ["skills", "--cwd", "/w/proj", "--json"]);
+  assert.equal(c.cmds.get("t1").list.length, 131);
+  c.setText("/review");
+  assert.deepEqual(c.slash().items.map((x) => x.name), ["review", "code-review", "adversarial-code-review"]);
+});
+
+test("right-panel quote bridge: mergeQuoteText and applyComposerQuote switch to orchestrator, fill & focus", () => {
+  assert.equal(mergeQuoteText("", "关于「A」(@t1)："), "关于「A」(@t1)：");
+  assert.equal(mergeQuoteText("帮我看下", "关于「A」(@t1)："), "帮我看下\n关于「A」(@t1)：");
+  assert.equal(mergeQuoteText("关于「A」(@t1)：", "关于「A」(@t1)："), "关于「A」(@t1)：");
+
+  fake.spaces = [space("sp1", { tabs: [
+    { id: "tb-orch", index: 1, name: "1", named: false, active: false, status: "idle", panes: 1, settled: false },
+    { id: "tb-work", index: 2, name: "2", named: false, active: true, status: "working", panes: 1, settled: false },
+  ] })];
+  fake.agents = [
+    agent("hc:t-orch", "idle", { space: "sp1", tab: "tb-orch", program: AGY }),
+    agent("hc:t-work", "working", { space: "sp1", tab: "tb-work", program: CC }),
+  ];
+  fake.terminals = [
+    { address: "t-orch", agent: "antigravity", state: "live" },
+    { address: "t-work", agent: "claude-code", name: "worker-1", parent: "t-orch", state: "live" },
+  ];
+  const cx = fakeCx(); const c = new Composer(cx);
+  c.box(fake.agents[1]);
+  let focused = false;
+  c.input.focus = () => { focused = true; };
+  const at = Date.now();
+  fake.shared[KEY_QUOTE] = { text: "关于「解耦」(@t2qn)：", at };
+  // First tick on worker switches to orchestrator tab.
+  assert.equal(applyComposerQuote(c, cx), false);
+  assert.deepEqual(log.run[0], ["tab.select", { id: "tb-orch" }]);
+  // Simulate tab switch complete; next tick fills quote and focuses.
+  fake.spaces[0].tabs[0].active = true; fake.spaces[0].tabs[1].active = false;
+  assert.equal(applyComposerQuote(c, cx), true);
+  assert.equal(c.address, "hc:t-orch");
+  assert.equal(c.input.value(), "关于「解耦」(@t2qn)：");
+  assert.equal(focused, true);
+  // Same timestamp is not applied twice.
+  assert.equal(applyComposerQuote(c, cx), false);
+});
+
+test("native UI: orchestrator chat folds & expands in place, worker never folds, sidebar pins orchestrator + Resources, settings puts 编排者模式 first", async () => {
+  fake.spaces = [space("sp1", { tabs: [
+    { id: "tb-work", index: 1, name: "1", named: false, active: false, status: "working", panes: 1, settled: false },
+    { id: "tb-orch", index: 2, name: "2", named: false, active: true, status: "idle", panes: 1, settled: false },
+  ] })];
+  fake.agents = [
+    agent("hc:t-work", "working", { space: "sp1", tab: "tb-work", program: CC }),
+    agent("hc:t-orch", "idle", { space: "sp1", tab: "tb-orch", program: AGY }),
+  ];
+  fake.terminals = [
+    { address: "t-orch", agent: "antigravity", name: "主控", state: "live" },
+    { address: "t-work", agent: "claude-code", name: "decouple-worker", parent: "t-orch", state: "live" },
+  ];
+  fake.shared[R.KEY_ON] = true;
+
+  // Sidebar pins orchestrator first, shows 编排者 badge + agy subtitle, indents worker, and keeps Resources button.
+  const sideEl = new SideView(fakeCx()).render(fakeCx());
+  const tabsBox = byId(sideEl, "side-tabs");
+  const tabIds = tabsBox.kids.slice(1).map((k) => k._a.id);
+  assert.deepEqual(tabIds, ["side-tab-tb-orch", "side-tab-tb-work"]);
+  assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*编排者.*agy/);
+  assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
+  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 22);
+  assert.ok(byId(sideEl, "resources"), "Resources button preserved in sidebar header");
+
+  // Chat folds orchestrator noise by default and expands in place on click; collapsed sidebar shows floating button.
+  const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
+  const header = { type: "header", protocol: 1, sidecar: "0.1.0", command: "feed" };
+  const end = { type: "end", ok: true };
+  fake.exec = (_c, args) => args[0] === "feed"
+    ? jl(header, { type: "log", agent: "claude", path: "/l.jsonl", start: 0, size: 10, cursor: "c1" },
+      { type: "splice", at: 0, count: 4 },
+      { type: "row", id: "u1", k: "user", text: "开始", ts: 1 },
+      { type: "row", id: "n1", k: "user", from: "t-work decouple-worker", text: "进度", ts: 2 },
+      { type: "row", id: "tl1", k: "tools", chips: [{ text: "Bash", calls: [{ name: "Bash", done: true }] }], ts: 3 },
+      { type: "row", id: "a1", k: "assistant", text: "已完成", ts: 4 }, end)
+    : jl({ ...header, command: args[0] }, end);
+  fake.shared[KEY_SIDEBAR] = false;
+  const cx = fakeCx(); const chat = new ChatView(cx); await cx.settle(); chat.width = 900;
+  const root = chat.render(cx);
+  assert.ok(byId(root, "side-open"), "floating sidebar open button appears when sidebar is hidden");
+  assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "a1"]);
+  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /已静默处理 1 条协作 · 1 次工具调用 ▾/);
+  chat.click(FOLD + "n1", cx);
+  assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
+
+  // Settings puts 编排者模式 first in General → CHAT.
+  assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
+  assert.match(textOf(new SettingsView(fakeCx()).render(fakeCx())), /编排者模式/);
+});
+
+test("red lines & packaging: MIT LICENSE intact, dead modules gone, resources.js kept, zero flockbook mod refs, herdr-app check passes", () => {
+  const license = readFileSync(join(repoRoot, "LICENSE"), "utf8");
+  assert.match(license, /MIT License/);
+  assert.match(license, /Copyright \(c\) 2026 Minchen Lee/);
+  assert.ok(existsSync(join(repoRoot, "THIRD_PARTY_NOTICES.md")));
+
+  const modJson = JSON.parse(readFileSync(join(modDir, "mod.json"), "utf8"));
+  assert.equal(modJson.title, "loomr-flockbook");
+
+  for (const dead of ["needs.js", "overview.js", "since.js", "glance.js", "phone.js"]) {
+    assert.ok(!existsSync(join(modDir, dead)), `${dead} should be deleted`);
+  }
+  for (const kept of ["resources.js", "pure.js", "loomr.js", "chat.js", "composer.js", "side.js", "top.js", "sidecar.js"]) {
+    assert.ok(existsSync(join(modDir, kept)), `${kept} must exist`);
+  }
+  for (const f of readdirSync(modDir).filter((x) => x.endsWith(".js"))) {
+    const src = readFileSync(join(modDir, f), "utf8");
+    assert.doesNotMatch(src, /\bmod\s*(:|===)\s*"flockbook"/, `${f} still references mod "flockbook"`);
+    assert.doesNotMatch(src, /mods\/flockbook\b/, `${f} still references mods/flockbook`);
+  }
+
+  const check = spawnSync("herdr-app", ["check", modDir], { encoding: "utf8" });
+  if (check.error?.code !== "ENOENT") {
+    assert.equal(check.status, 0, check.stdout + check.stderr);
+    assert.match(check.stdout + check.stderr, /check passed/);
+  }
+});

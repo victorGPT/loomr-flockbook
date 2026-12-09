@@ -4,9 +4,9 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { Composer, tagsFor, shortPath, quoted, withFiles, slashQuery, matchCommands, screenNote, argItems, matchArgs } from "../mods/flockbook/composer.js";
-import { ChatView } from "../mods/flockbook/chat.js";
-import { forgetCommands } from "../mods/flockbook/sidecar.js";
+import { Composer, tagsFor, shortPath, quoted, withFiles, slashQuery, matchCommands, screenNote, argItems, matchArgs } from "../mods/loomr-flockbook/composer.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
+import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
@@ -112,7 +112,7 @@ test("the chat keeps its input's height in shared(), for the Resources window's 
   const wrap = find(v.render(cx));
   assert.ok(wrap?._h.on_size_change, "the input's box is measured");
   wrap._h.on_size_change({ width: 800, height: 151.6 });
-  assert.equal(fake.shared["flockbook.input.height"], 152);
+  assert.equal(fake.shared["loomr-flockbook.input.height"], 152);
 });
 
 test("the chat shows the composer, and a drop on it attaches files", async () => {

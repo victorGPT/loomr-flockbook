@@ -282,6 +282,7 @@ export function rowHeight(row, width, open = false, k = 1, zoom = 1) {
       const pics = showsPictures(row) ? CHIP_GAP + stripLayout(row.pics, width, !open).h : 0;
       return CHIP_ROW + (open ? callCount(row) * CALL_H + CALLS_PAD : 0) + pics;
     }
+    case "fold": return CHIP_ROW;
     case "sep": return SEP_H;
     case "footer": return FOOTER_H;
     case "status": return STATUS_H;

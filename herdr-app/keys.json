@@ -1,5 +1,5 @@
 {
-  "layout:flockbook": {
+  "layout:loomr-flockbook": {
     "cmd-t": "tab.new",
     "cmd-w": "tab.close",
     "cmd-shift-n": "space.new",
@@ -18,24 +18,22 @@
     "ctrl-shift-tab": "tab.prev",
     "cmd-alt-up": "space.prev",
     "cmd-alt-down": "space.next",
-    "cmd-ctrl-shift-left": "flockbook.move-left",
-    "cmd-ctrl-shift-right": "flockbook.move-right",
-    "ctrl-`": "flockbook.terminal",
-    "cmd-shift-i": "flockbook.needs",
-    "cmd-shift-r": "flockbook.resources",
-    "cmd-b": "flockbook.sidebar",
-    "cmd-f": "flockbook.find",
-    "cmd-g": "flockbook.find-next",
-    "cmd-shift-g": "flockbook.find-prev",
+    "cmd-ctrl-shift-left": "loomr-flockbook.move-left",
+    "cmd-ctrl-shift-right": "loomr-flockbook.move-right",
+    "ctrl-`": "loomr-flockbook.terminal",
+    "cmd-shift-r": "loomr-flockbook.resources",
+    "cmd-b": "loomr-flockbook.sidebar",
+    "cmd-f": "loomr-flockbook.find",
+    "cmd-g": "loomr-flockbook.find-next",
+    "cmd-shift-g": "loomr-flockbook.find-prev",
     "cmd-=": "app.zoom_in",
     "cmd--": "app.zoom_out",
     "cmd-0": "app.zoom_reset",
     "cmd-,": "app.settings",
-    "cmd-shift-,": "flockbook.settings",
+    "cmd-shift-,": "loomr-flockbook.settings",
     "cmd-/": "app.help",
-    "cmd-shift-\\": "flockbook.overview",
-    "cmd-alt--": "flockbook.text-smaller",
-    "cmd-alt-=": "flockbook.text-larger",
-    "cmd-alt-0": "flockbook.text-default"
+    "cmd-alt--": "loomr-flockbook.text-smaller",
+    "cmd-alt-=": "loomr-flockbook.text-larger",
+    "cmd-alt-0": "loomr-flockbook.text-default"
   }
 }

@@ -5,9 +5,9 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView } from "../mods/flockbook/chat.js";
-import { tabItems, act } from "../mods/flockbook/menu.js";
-import { machineOf, KEY_REMOVE } from "../mods/flockbook/state.js";
+import { ChatView } from "../mods/loomr-flockbook/chat.js";
+import { tabItems, act } from "../mods/loomr-flockbook/menu.js";
+import { machineOf, KEY_REMOVE } from "../mods/loomr-flockbook/state.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
