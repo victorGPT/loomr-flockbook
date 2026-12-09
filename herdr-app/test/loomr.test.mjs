@@ -11,15 +11,15 @@ import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import {
   FOLD, isFoldId, visibleRows, foldLabel, shownIndexOf, pureFor, orchestrators, guardedTerminals,
-  realName, engineOf, agentTitle, tabTitle, orchestratorFirst, mergeQuoteText, mergeSkills, fuzzyCommands,
+  realName, engineOf, agentTitle, tabTitle, treeRows, ORCH, mergeQuoteText, mergeSkills, fuzzyCommands,
 } from "../mods/loomr/pure.js";
-import { KEY_QUOTE, applyComposerQuote } from "../mods/loomr/loomr.js";
+import { KEY_QUOTE, applyComposerQuote, sideRows } from "../mods/loomr/loomr.js";
 import { Composer, matchCommands } from "../mods/loomr/composer.js";
 import { ChatView } from "../mods/loomr/chat.js";
 import { SideView } from "../mods/loomr/side.js";
 import { SettingsView, SECTIONS } from "../mods/loomr/settings.js";
 import { forgetCommands } from "../mods/loomr/sidecar.js";
-import { KEY_SIDEBAR } from "../mods/loomr/state.js";
+import { KEY_SIDEBAR, KEY_AGENT } from "../mods/loomr/state.js";
 import * as R from "../mods/loomr/resources.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,9 +70,11 @@ test("pure.js: orchestrator folds <hc> notes and tool calls; owner messages and 
   const f = out[1];
   assert.equal(isFoldId(f.id), true);
   assert.deepEqual([f.k, f.count, f.notes, f.tools, ids(f.items)], ["fold", 5, 2, 5, ["n1", "t1", "n2", "t2", "t3"]]);
-  assert.equal(foldLabel(f), "已静默处理 2 条协作 · 5 次工具调用 ▾");
-  assert.equal(foldLabel(f, true), "已静默处理 2 条协作 · 5 次工具调用 ▴");
-  assert.equal(foldLabel({ notes: 0, tools: 4 }), "已静默处理 4 次工具调用 ▾");
+  assert.equal(foldLabel(f), "2 quiet worker notes · 5 tool calls ▾");
+  assert.equal(foldLabel(f, true), "2 quiet worker notes · 5 tool calls ▴");
+  assert.equal(foldLabel({ notes: 0, tools: 15 }), "15 quiet tool calls ▾");
+  assert.equal(foldLabel({ notes: 0, tools: 1 }), "1 quiet tool call ▾");
+  assert.equal(foldLabel({ notes: 1, tools: 0 }), "1 quiet worker note ▾");
 });
 
 test("pure.js: interleaved <hc> notes, blank assistant placeholders, and in-place fold expansion", () => {
@@ -113,7 +115,7 @@ test("pure.js property: 2000 random feeds preserve all projection invariants", (
   }
 });
 
-test("orchestrator detection, pureFor, naming, engine subtitle and orchestratorFirst ordering", () => {
+test("orchestrator detection, pureFor, naming and engine subtitle", () => {
   const orch = orchestrators(AGENTS, TERMS);
   assert.deepEqual([...orch].sort(), ["t1fh", "t237", "t3aa"]);
   assert.ok(orchestrators(AGENTS, TERMS, new Set(["t22r"])).has("t22r"));
@@ -127,14 +129,29 @@ test("orchestrator detection, pureFor, naming, engine subtitle and orchestratorF
   assert.equal(pureFor(orch.has("t2kq"), true), false, "worker never folds");
 
   const titles = AGENTS.map((a) => agentTitle(a, termOf(a), { orchestrator: orch.has(a.address.slice(3)) }));
-  assert.deepEqual(titles, ["编排者", "nawaban-100x-agy", "Antigravity", "loomr-orch-worker", "编排者", "roubao-site-v2", "编排者"]);
+  assert.equal(ORCH, "ORCH");
+  assert.deepEqual(titles, ["ORCH", "nawaban-100x-agy", "Antigravity", "loomr-orch-worker", "ORCH", "roubao-site-v2", "ORCH"]);
   assert.equal(agentTitle(mkAgent("hc:x", "nawaban", CC), { cwd: "/w/nawaban-hotfix" }, { orchestrator: true }), "nawaban-hotfix");
   assert.equal(agentTitle(mkAgent("hc:x", "nawaban", CC, "1", { pane_name: "审稿" }), { cwd: "/w/nawaban-hotfix" }), "审稿");
   assert.deepEqual(["5", "tb3", "Antigravity", "Claude Code", "claude", "agy", " ", null].map((s) => realName(s)), Array(8).fill(null));
   assert.deepEqual([engineOf(null, TERMS[0]), engineOf(null, TERMS[3]), engineOf({ app: "codex" }, null)], ["agy", "claude", "codex"]);
-  assert.equal(tabTitle({ id: "nawaban/5", name: "5", named: false }, AGENTS[0], TERMS[0], { orchestrator: true }), "编排者");
+  assert.equal(tabTitle({ id: "nawaban/5", name: "5", named: false }, AGENTS[0], TERMS[0], { orchestrator: true }), "ORCH");
   assert.equal(tabTitle({ id: "y", name: "Antigravity", named: true }, AGENTS[1], TERMS[1]), "nawaban-100x-agy");
-  assert.deepEqual(orchestratorFirst(["1", "2", "3"].map((id) => ({ id })), (t) => t.id === "3").map((t) => t.id), ["3", "1", "2"]);
+});
+
+test("treeRows: parent → child depth-first, ORCH subtrees first, same-tab home fallback, multi-level depth, cycles cut", () => {
+  const flat = (rows) => rows.map((r) => `${r.key}:${r.depth}`);
+  // Top-level order: orchestrator subtrees first, the rest keep list order; kids right under their parent.
+  assert.deepEqual(flat(treeRows([
+    { key: "solo" }, { key: "w1", parent: "orch" }, { key: "orch", orch: true }, { key: "g1", parent: "w1" }, { key: "w2", parent: "orch" },
+    { key: "solo-kid", parent: "solo" }, { key: "orch2", orch: true },
+  ])), ["orch:0", "w1:1", "g1:2", "w2:1", "orch2:0", "solo:0", "solo-kid:1"]);
+  // A same-tab agent with no listed parent hangs under its tab lead (home); a listed parent wins over home.
+  assert.deepEqual(flat(treeRows([{ key: "a" }, { key: "b" }, { key: "x", parent: "gone", home: "a" }, { key: "y", parent: "b", home: "a" }])),
+    ["a:0", "x:1", "b:0", "y:1"]);
+  // A parent cycle never loops and never drops a row.
+  assert.deepEqual(flat(treeRows([{ key: "p", parent: "q" }, { key: "q", parent: "p" }, { key: "r" }])), ["r:0", "p:0", "q:1"]);
+  assert.deepEqual(treeRows([]), []);
 });
 
 test("matchCommands & mergeSkills: prefix-first + case-insensitive substring fuzzy matching and full skill merge", async () => {
@@ -213,7 +230,7 @@ test("right-panel quote bridge: mergeQuoteText and applyComposerQuote switch to 
   assert.equal(applyComposerQuote(c, cx), false);
 });
 
-test("native UI: orchestrator chat folds & expands in place, worker never folds, sidebar pins orchestrator + Resources, settings puts 编排者模式 first", async () => {
+test("native UI: orchestrator chat folds & expands in place, worker never folds, sidebar pins orchestrator + Resources, settings puts Orch mode first", async () => {
   fake.spaces = [space("sp1", { tabs: [
     { id: "tb-work", index: 1, name: "1", named: false, active: false, status: "working", panes: 1, settled: false },
     { id: "tb-orch", index: 2, name: "2", named: false, active: true, status: "idle", panes: 1, settled: false },
@@ -228,14 +245,17 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   ];
   fake.shared[R.KEY_ON] = true;
 
-  // Sidebar pins orchestrator first, shows 编排者 badge + agy subtitle, indents worker, and keeps Resources button.
+  // Sidebar pins orchestrator first, shows ORCH badge + agy subtitle, indents worker with ↳, and keeps Resources button.
   const sideEl = new SideView(fakeCx()).render(fakeCx());
   const tabsBox = byId(sideEl, "side-tabs");
   const tabIds = tabsBox.kids.slice(1).map((k) => k._a.id);
   assert.deepEqual(tabIds, ["side-tab-tb-orch", "side-tab-tb-work"]);
-  assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*编排者.*agy/);
+  assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*ORCH.*agy/);
   assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
-  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 22);
+  assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 10);
+  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 24);
+  assert.equal(textOf(byId(sideEl, "side-tab-tb-work-branch")), "↳");
+  assert.equal(byId(sideEl, "side-tab-tb-orch-branch"), null);
   assert.ok(byId(sideEl, "resources"), "Resources button preserved in sidebar header");
 
   // Chat folds orchestrator noise by default and expands in place on click; collapsed sidebar shows floating button.
@@ -255,15 +275,77 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   const root = chat.render(cx);
   assert.ok(byId(root, "side-open"), "floating sidebar open button appears when sidebar is hidden");
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "a1"]);
-  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /已静默处理 1 条协作 · 1 次工具调用 ▾/);
+  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /1 quiet worker note · 1 tool call ▾/);
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
-  // Settings shows Loomr title and puts 编排者模式 first in General → CHAT.
+  // Settings shows Loomr title and puts Orch mode first in General → CHAT.
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
   const setEl = new SettingsView(fakeCx()).render(fakeCx());
   assert.match(textOf(byId(setEl, "set-nav")), /^Loomr/);
-  assert.match(textOf(setEl), /编排者模式/);
+  assert.match(textOf(setEl), /Orch mode/);
+});
+
+test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per depth, ORCH first, clicks focus the right tab/agent", () => {
+  const tb = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: "idle", panes: 1, settled: false, ...extra });
+  fake.spaces = [space("sp1", { tabs: [tb("tb-a", 1), tb("tb-orch", 2, { active: true, panes: 2 }), tb("tb-w2", 3), tb("tb-g", 4)] })];
+  fake.agents = [
+    agent("hc:t-solo", "idle", { tab: "tb-a", program: CC }),
+    agent("hc:t-orch", "idle", { tab: "tb-orch", program: AGY }),
+    agent("hc:t-kid", "working", { tab: "tb-orch", program: CC }),
+    agent("hc:t-w2", "working", { tab: "tb-w2", program: CC }),
+    agent("hc:t-g", "done", { tab: "tb-g", program: CC }),
+  ];
+  fake.terminals = [
+    { address: "t-solo", agent: "claude-code", name: "solo", state: "live" },
+    { address: "t-orch", agent: "antigravity", state: "live" },
+    { address: "t-kid", agent: "claude-code", name: "same-tab-kid", parent: "hc:t-orch", state: "live" },
+    { address: "t-w2", agent: "claude-code", name: "worker-2", parent: "t-orch", state: "live" },
+    { address: "t-g", agent: "claude-code", name: "grandkid", parent: "t-w2", state: "live" },
+  ];
+  assert.deepEqual(sideRows().map((r) => [r.lead ? r.tab.id : r.agent.address, r.depth]),
+    [["tb-orch", 0], ["hc:t-kid", 1], ["tb-w2", 1], ["tb-g", 2], ["tb-a", 0]]);
+
+  const render = () => new SideView(fakeCx()).render(fakeCx());
+  let el = render();
+  const order = ["side-tab-tb-orch", "side-agent-t-kid", "side-tab-tb-w2", "side-tab-tb-g", "side-tab-tb-a"];
+  assert.deepEqual(byId(el, "side-tabs").kids.slice(1).map((k) => k._a.id), order);
+  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [10, 24, 24, 38, 10]);
+  assert.deepEqual(order.map((id) => Boolean(byId(el, id + "-branch"))), [false, true, true, true, false]);
+  assert.match(textOf(byId(el, "side-tab-tb-orch")), /^ORCH agy/, "a nameless orchestrator is titled ORCH");
+  assert.match(textOf(byId(el, "side-agent-t-kid")), /same-tab-kid/);
+  assert.equal(byId(el, "side-close-tb-orch") ? true : false, true, "the shown tab keeps its close button");
+  assert.equal(byId(el, "side-tab-tb-orch")._a.bg, "#selected", "lead row is on while its own agent is shown");
+  assert.equal(byId(el, "side-agent-t-kid")._a.bg, undefined);
+
+  // A same-tab worker row focuses that agent's chat in place.
+  byId(el, "side-agent-t-kid")._h.on_click({}, fakeCx());
+  assert.deepEqual(log.run, [["agent.focus", { terminal: "hc:t-kid" }], ["layout.select", { stack: "screen", child: "chat" }]]);
+  assert.equal(fake.shared[KEY_AGENT], "hc:t-kid");
+  el = render();
+  assert.equal(byId(el, "side-agent-t-kid")._a.bg, "#selected");
+  assert.equal(byId(el, "side-tab-tb-orch")._a.bg, undefined);
+  // Its lead row selects the tab and focuses the lead back.
+  log.run = [];
+  byId(el, "side-tab-tb-orch")._h.on_click({}, fakeCx());
+  assert.deepEqual(log.run, [["tab.select", { id: "tb-orch" }], ["agent.focus", { terminal: "hc:t-orch" }], ["layout.select", { stack: "screen", child: "tab" }]]);
+  // A tab row with no same-tab workers just selects its tab.
+  log.run = [];
+  byId(el, "side-tab-tb-g")._h.on_click({}, fakeCx());
+  assert.deepEqual(log.run, [["tab.select", { id: "tb-g" }], ["layout.select", { stack: "screen", child: "chat" }]]);
+  // From another tab, a same-tab worker row selects its tab first.
+  fake.spaces[0].tabs.forEach((x) => { x.active = x.id === "tb-a"; });
+  log.run = [];
+  byId(render(), "side-agent-t-kid")._h.on_click({}, fakeCx());
+  assert.deepEqual(log.run, [["tab.select", { id: "tb-orch" }], ["agent.focus", { terminal: "hc:t-kid" }], ["layout.select", { stack: "screen", child: "chat" }]]);
+  // Its right-click menu only opens that agent's terminal (closing the tab would close its parent too).
+  byId(render(), "side-agent-t-kid")._h.on_mouse_down_right({}, { stop_propagation() {} });
+  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-kid" } }]);
+});
+
+test("zero CJK UI copy left in mods/loomr", () => {
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  for (const f of walk(modDir)) assert.doesNotMatch(readFileSync(f, "utf8"), /\p{Script=Han}/u, f);
 });
 
 test("red lines & packaging: MIT LICENSE intact, mod named loomr, dead modules gone, resources.js kept, zero legacy mod refs, herdr-app check passes", () => {

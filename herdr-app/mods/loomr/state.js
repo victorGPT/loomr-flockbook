@@ -130,9 +130,11 @@ export function currentTerminal() {
 export function tabLabel(tab) { return tabLabelOf(tab); }
 export const screenFor = (tab) => (tab && tabAgents(tab.id).length && (tab.panes ?? 1) <= 1 ? "chat" : "tab");
 
-export function showTab(tab) {
+// `focus`: the agent to focus in the tab (its lead, when the tab also holds child workers).
+export function showTab(tab, focus = null) {
   setShared(KEY_AGENT, null);
   run("tab.select", { id: tab.id });
+  if (focus) run("agent.focus", { terminal: focus });
   showScreen(screenFor(tab));
 }
 export function closeTab(id) { run("tab.close", { id }); }
@@ -140,8 +142,10 @@ export const closeAgent = (a) => closeTab(a.tab);
 
 export function agentName(a) { return a ? agentLabel(a) : ""; }
 
-export function showAgent(address) {
+// `tab`: the agent's tab, selected first when it is not the shown one.
+export function showAgent(address, tab = null) {
   setShared(KEY_AGENT, address);
+  if (tab && !tab.active) run("tab.select", { id: tab.id });
   run("agent.focus", { terminal: address });
   showScreen("chat");
 }

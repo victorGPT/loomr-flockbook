@@ -1,4 +1,4 @@
-// Orchestrator 1v1 chat projection, orchestrator identity/naming, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
+// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -28,14 +28,16 @@ export function visibleRows(rows, { pure = false, expandedFolds = new Set() } = 
   return out;
 }
 
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const foldLabel = (fold, open = false) =>
-  `已静默处理 ${[fold.notes && `${fold.notes} 条协作`, fold.tools && `${fold.tools} 次工具调用`].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
+  `${[fold.notes && count(fold.notes, "quiet worker note"), fold.tools && count(fold.tools, fold.notes ? "tool call" : "quiet tool call")].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
 
 export function shownIndexOf(shown, id) {
   const i = shown.findIndex((r) => r.id === id);
   return i >= 0 ? i : shown.findIndex((r) => r.k === "fold" && r.items.some((x) => x.id === id));
 }
 
+export const ORCH = "ORCH";
 export const bare = (address) => String(address ?? "").replace(/^hc:/, "");
 export function orchestrators(agents = [], terms = [], guarded = new Set()) {
   const parent = new Map(), parents = new Set();
@@ -81,13 +83,31 @@ export function agentTitle(a, k, { orchestrator = false, space = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [k?.name, a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
     ?? realName(String(k?.cwd ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
-    ?? (orchestrator ? "编排者" : a?.program?.name ?? a?.app ?? "Agent");
+    ?? (orchestrator ? ORCH : a?.program?.name ?? a?.app ?? "Agent");
 }
 
 export const tabTitle = (tab, lead, k, opts) =>
   (tab.named && realName(tab.name, [lead?.program?.name, lead?.app])) || (lead ? agentTitle(lead, k, opts) : tab.name);
 
-export const orchestratorFirst = (tabs, isOrch) => [...tabs.filter(isOrch), ...tabs.filter((t) => !isOrch(t))];
+// Sidebar rows as a parent → child tree, flattened depth first; each row gets its `depth`.
+// Node: { key, parent?, home?, orch? }. A node hangs under `parent` when that key is listed, else under `home`
+// (a same-tab agent's tab lead), else at the top. Top-level orchestrator subtrees come first; siblings keep
+// list order; a parent cycle is cut where the walk meets it again.
+export function treeRows(nodes) {
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const up = (n) => [n.parent, n.home].find((k) => k != null && k !== n.key && byKey.has(k)) ?? null;
+  const kids = new Map(), seen = new Set(), out = [];
+  for (const n of nodes) { const p = up(n); if (p != null) kids.set(p, [...(kids.get(p) ?? []), n]); }
+  const walk = (n, depth) => {
+    if (seen.has(n.key)) return;
+    seen.add(n.key);
+    out.push({ ...n, depth });
+    for (const c of kids.get(n.key) ?? []) walk(c, depth + 1);
+  };
+  const tops = nodes.filter((n) => up(n) == null);
+  for (const n of [...tops.filter((n) => n.orch), ...tops.filter((n) => !n.orch), ...nodes]) walk(n, 0);
+  return out;
+}
 
 export function mergeQuoteText(existing, quote) {
   const q = String(quote ?? "").trim();
