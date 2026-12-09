@@ -14,7 +14,7 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
             continue;
         }
         // herdr-app writes jsconfig.json and *.d.ts at a mod's top level (herdr-app/.gitignore); never ours.
-        let generated = (p.parent() == Some(base.join("mods/flockbook").as_path()) || p.parent() == Some(base.join("mods/loomr-flockbook").as_path()))
+        let generated = (p.parent() == Some(base.join("mods/flockbook").as_path()) || p.parent() == Some(base.join("mods/loomr").as_path()))
             && (name == "jsconfig.json" || name.ends_with(".d.ts"));
         if name == ".DS_Store" || generated {
             continue;
@@ -27,8 +27,8 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
 fn main() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../herdr-app");
     assert!(base.join("keys.json").is_file(), "herdr-app/ must sit next to xplat/");
-    let layout_rel = if base.join("layouts/loomr-flockbook.json").is_file() { "layouts/loomr-flockbook.json" } else { "layouts/flockbook.json" };
-    let mod_rel = if base.join("mods/loomr-flockbook").is_dir() { "mods/loomr-flockbook" } else { "mods/flockbook" };
+    let layout_rel = if base.join("layouts/loomr.json").is_file() { "layouts/loomr.json" } else { "layouts/flockbook.json" };
+    let mod_rel = if base.join("mods/loomr").is_dir() { "mods/loomr" } else { "mods/flockbook" };
     let mut files = vec![(layout_rel.to_string(), base.join(layout_rel))];
     let themes = base.join("themes");
     println!("cargo:rerun-if-changed={}", themes.display());

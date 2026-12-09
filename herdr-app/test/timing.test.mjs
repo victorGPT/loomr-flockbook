@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fake, reset } from "./stub/herdr.mjs";
-import { loadTiming, record, flush } from "../mods/loomr-flockbook/timing.js";
+import { loadTiming, record, flush } from "../mods/loomr/timing.js";
 
 const capture = (fn) => { const out = []; const log = console.log; console.log = (s) => out.push(s); try { fn(); } finally { console.log = log; } return out; };
 

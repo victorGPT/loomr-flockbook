@@ -4,8 +4,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { SideView, tabMarks, monogram } from "../mods/loomr-flockbook/side.js";
-import { KEY_AGENT } from "../mods/loomr-flockbook/state.js";
+import { SideView, tabMarks, monogram } from "../mods/loomr/side.js";
+import { KEY_AGENT } from "../mods/loomr/state.js";
 
 const tab = (id, status) => ({ id, status });
 

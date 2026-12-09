@@ -10,7 +10,7 @@ import { setting } from "./config.js";
 import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, orchestratorFirst, mergeQuoteText } from "./pure.js";
 
 export const SIDE_HEAD_H = 56;
-const KEY_GUARDED = "loomr-flockbook.guarded";
+const KEY_GUARDED = "loomr.guarded";
 const GUARD_SH = 'd="${FEED_FILE:+$(dirname "$FEED_FILE")}"; cat "${d:-$HOME/loomr/.state}"/orchestrators/* 2>/dev/null; true';
 
 function guarded() {

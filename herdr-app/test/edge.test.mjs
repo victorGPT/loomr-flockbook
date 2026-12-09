@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { fakeCx } from "./fake-cx.mjs";
-import { peekAtEdge, endPeek, peekClosed, toggleSidebar, sidebarShown, noteWindowHeight, KEY_SIDEBAR } from "../mods/loomr-flockbook/state.js";
+import { peekAtEdge, endPeek, peekClosed, toggleSidebar, sidebarShown, noteWindowHeight, KEY_SIDEBAR } from "../mods/loomr/state.js";
 
 test("the pointer at the left edge floats the sidebar over the content; leaving closes it", () => {
   reset(); fake.shared[KEY_SIDEBAR] = false;
@@ -44,7 +44,7 @@ test("with the sidebar kept open there is no panel; the button closes a panel", 
 test("the panel's side view closes itself when the pointer leaves it", async () => {
   reset(); fake.shared[KEY_SIDEBAR] = false;
   fake.props = { view: "side", peek: true, overlay: "o9" };
-  const { SideView } = await import("../mods/loomr-flockbook/side.js");
+  const { SideView } = await import("../mods/loomr/side.js");
   const v = new SideView(fakeCx());
   const el = v.render(fakeCx());
   assert.ok(el._h.on_hover, "watches the pointer");
@@ -63,7 +63,7 @@ test("the panel is as tall as the window, less a gap above and below", () => {
 test("the panel slides in: first drawn left of its spot, then moved to it with a spring", async () => {
   reset(); fake.shared[KEY_SIDEBAR] = false;
   fake.props = { view: "side", peek: true, overlay: "o9" };
-  const { SideView } = await import("../mods/loomr-flockbook/side.js");
+  const { SideView } = await import("../mods/loomr/side.js");
   const cx = fakeCx(); const v = new SideView(cx);
   const first = v.render(cx);
   assert.ok(first._a.left < 0, "starts out of view");
@@ -75,10 +75,10 @@ test("the panel slides in: first drawn left of its spot, then moved to it with a
 });
 
 test("the sidebar button is on the same spot in the panel as in the docked sidebar", async () => {
-  const { SideView } = await import("../mods/loomr-flockbook/side.js");
+  const { SideView } = await import("../mods/loomr/side.js");
   const { byId } = await import("./stub/ui.mjs");
-  const { lightsRoom } = await import("../mods/loomr-flockbook/top.js");
-  const { SIDE_HEAD_H } = await import("../mods/loomr-flockbook/loomr.js");
+  const { lightsRoom } = await import("../mods/loomr/top.js");
+  const { SIDE_HEAD_H } = await import("../mods/loomr/loomr.js");
   const spot = (peek) => {
     reset(); fake.shared[KEY_SIDEBAR] = !peek;
     fake.props = peek ? { view: "side", peek: true, overlay: "o9" } : { view: "side" };
@@ -95,7 +95,7 @@ test("the sidebar button is on the same spot in the panel as in the docked sideb
 });
 
 test("a right-click in the panel opens the menu at the press, not at Herdr's last pointer", async () => {
-  const { SideView } = await import("../mods/loomr-flockbook/side.js");
+  const { SideView } = await import("../mods/loomr/side.js");
   const { byId } = await import("./stub/ui.mjs");
   reset(); fake.shared[KEY_SIDEBAR] = false;
   fake.spaces = [{ id: "s1", name: "one", tabs: [] }];

@@ -3,9 +3,9 @@ import { agents, panes, focused, shared, setShared, run, spaces, openOverlay, cl
 import { loadConfig } from "./config.js";
 import { tabLabelOf, agentLabel } from "./loomr.js";
 
-export const KEY_AGENT = "loomr-flockbook.agent";
-export const KEY_SCREEN = "loomr-flockbook.screen";
-export const KEY_FIND = "loomr-flockbook.find";
+export const KEY_AGENT = "loomr.agent";
+export const KEY_SCREEN = "loomr.screen";
+export const KEY_FIND = "loomr.find";
 export const KEY_REMOVE = "flockbook.helper.remove";
 
 // "box/t7" (or "hc:box/t7") → "box"; a local terminal → null. Only one level.
@@ -22,7 +22,7 @@ export function showScreen(child) {
 }
 
 // Whether a view ("chat", "side") is on screen in the live layout tree; null when the layout has no block for it.
-const isView = (node, view) => node?.content?.mod === "loomr-flockbook" && node.content.props?.view === view;
+const isView = (node, view) => node?.content?.mod === "loomr" && node.content.props?.view === view;
 const holds = (node, view) => Boolean(node && typeof node === "object" && (isView(node, view) || (node.children ?? []).some((c) => holds(c, view))));
 function onPath(node, view) {
   if (!node || typeof node !== "object" || node.hidden) return false;
@@ -38,14 +38,14 @@ export function viewOnScreen(view) {
 export const windowUp = () => window()?.visible !== false;
 export const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
 
-const MOD = "mods/loomr-flockbook";
+const MOD = "mods/loomr";
 export const icon = (name) => `${MOD}/icons/${name}.svg`;
 
 export const SPIN_MS = 900;
 export const FADE = { duration: 180, easing: "ease-out" };
 export const SPRING = { response: 320, damping: 0.82 };
 
-export const KEY_SIDEBAR = "loomr-flockbook.sidebar";
+export const KEY_SIDEBAR = "loomr.sidebar";
 export const sidebarShown = () => shared(KEY_SIDEBAR) === true;
 export function toggleSidebar() {
   const show = !sidebarShown();
@@ -54,11 +54,11 @@ export function toggleSidebar() {
   run(show ? "layout.show" : "layout.hide", { id: "sidebar" });
 }
 
-export const KEY_PEEK = "loomr-flockbook.sidebar.peek";
+export const KEY_PEEK = "loomr.sidebar.peek";
 export const EDGE_PX = 4;
 export const PEEK_W = 260, PEEK_GAP = 8;
-export const KEY_WIN_H = "loomr-flockbook.window.height";
-export const KEY_WIN_W = "loomr-flockbook.window.width";
+export const KEY_WIN_H = "loomr.window.height";
+export const KEY_WIN_W = "loomr.window.width";
 
 export function noteWindowHeight(size, above = 0) {
   const h = Math.round(size?.height ?? 0) + (size?.height > 0 ? above : 0);
@@ -69,7 +69,7 @@ export function noteWindowHeight(size, above = 0) {
 
 export function peekAtEdge(e) {
   if (sidebarShown() || shared(KEY_PEEK) || (e?.position?.x ?? 99) > EDGE_PX) return;
-  const id = openOverlay({ mod: "loomr-flockbook", props: { view: "side", peek: true }, kind: "window", frame: "none",
+  const id = openOverlay({ mod: "loomr", props: { view: "side", peek: true }, kind: "window", frame: "none",
     at: { x: PEEK_GAP, y: PEEK_GAP }, width: PEEK_W, height: (shared(KEY_WIN_H) ?? 800) - PEEK_GAP * 2 });
   setShared(KEY_PEEK, id);
 }
@@ -88,7 +88,7 @@ export async function loadSidebar() {
   if (shared(KEY_SIDEBAR) !== undefined) return;
   let hidden = false;
   try {
-    const text = await readTextFile(`${appHome()}/layouts/.state/loomr-flockbook.json`);
+    const text = await readTextFile(`${appHome()}/layouts/.state/loomr.json`);
     const v = text ? JSON.parse(text)?.nodes?.sidebar?.hidden : undefined;
     if (typeof v === "boolean") hidden = v;
   } catch { /* no saved state: visible by default */ }
@@ -152,7 +152,7 @@ export function showSettings() {
   loadConfig();
   const open = shared(KEY_SETTINGS);
   if (open) closeOverlay(open);
-  setShared(KEY_SETTINGS, openOverlay({ mod: "loomr-flockbook", props: { view: "settings" }, kind: "dialog", width: SETTINGS_W, height: SETTINGS_H }));
+  setShared(KEY_SETTINGS, openOverlay({ mod: "loomr", props: { view: "settings" }, kind: "dialog", width: SETTINGS_W, height: SETTINGS_H }));
 }
 export function settingsClosed(id) {
   if (id && shared(KEY_SETTINGS) === id) setShared(KEY_SETTINGS, null);
@@ -179,7 +179,7 @@ export function openTerminal(a) {
   const id = openOverlay({
     kind: "window", key: "flockbook-terminal", width: 0.7, height: 0.7, frame: "none",
     layout: { type: "column", background: "background", radius: 16, border: { width: 1, color: "border" }, shadow: "lg", children: [
-      { type: "block", size: { px: 42 }, content: { mod: "loomr-flockbook", props: { view: "termbar", terminal: a.address, name: agentName(a) } } },
+      { type: "block", size: { px: 42 }, content: { mod: "loomr", props: { view: "termbar", terminal: a.address, name: agentName(a) } } },
       { type: "block", content: { terminal: a.address } },
     ] },
   });

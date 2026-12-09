@@ -17,7 +17,7 @@ export function openMenu(items, at = "pointer") {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const seps = list.filter((i) => i.sep).length;
-  return openOverlay({ mod: "loomr-flockbook", props: { view: "menu", items: list }, kind: "popup", at,
+  return openOverlay({ mod: "loomr", props: { view: "menu", items: list }, kind: "popup", at,
     width: WIDTH, height: PAD * 2 + list.length * ROW_H + seps * 9 + 2 });
 }
 

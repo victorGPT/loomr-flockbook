@@ -6,16 +6,16 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { calls } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView } from "../mods/loomr-flockbook/chat.js";
-import { startTop, command } from "../mods/loomr-flockbook/top.js";
-import { viewOnScreen, KEY_SCREEN } from "../mods/loomr-flockbook/state.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { KEY_JUMP, KEY_ON, forgetResources, forgetCache } from "../mods/loomr-flockbook/resources.js";
+import { ChatView } from "../mods/loomr/chat.js";
+import { startTop, command } from "../mods/loomr/top.js";
+import { viewOnScreen, KEY_SCREEN } from "../mods/loomr/state.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
+import { KEY_JUMP, KEY_ON, forgetResources, forgetCache } from "../mods/loomr/resources.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
 const end = { type: "end", ok: true };
-const fb = (id, view) => ({ id, type: "block", content: { mod: "loomr-flockbook", props: { view } } });
+const fb = (id, view) => ({ id, type: "block", content: { mod: "loomr", props: { view } } });
 const blank = (id) => ({ id, type: "block", content: { mod: "other", props: { view: "blank" } } });
 
 // This mod's own layout: sidebar + screen stack ("chat" and "tab").
@@ -48,7 +48,7 @@ test("viewOnScreen: the view's block on the shown path, in whatever layout holds
   fake.layout = own("chat", false);
   assert.equal(viewOnScreen("side"), true);
   fake.layout = own("tab"); fake.shared[KEY_SCREEN] = "chat";
-  assert.equal(viewOnScreen("chat"), false, "the live tree decides, whatever loomr-flockbook.screen says");
+  assert.equal(viewOnScreen("chat"), false, "the live tree decides, whatever loomr.screen says");
   fake.layout = other("view-tab");
   assert.equal(viewOnScreen("chat"), false, "another layout's stack shows the panes");
   fake.layout = other("view-chat");

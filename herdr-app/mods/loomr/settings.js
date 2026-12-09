@@ -1,4 +1,4 @@
-// The "settings" dialog (sidebar row "Flockbook" or ⌘⇧,): General settings saved in <appHome>/flockbook/config.json.
+// The "settings" dialog (sidebar row "Loomr" or ⌘⇧,): General settings saved in <appHome>/flockbook/config.json.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
@@ -51,7 +51,7 @@ export class SettingsView {
   nav(t) {
     const go = (id, cx) => { this.section = id; cx?.notify?.(); };
     return v_flex().id("set-nav").w(196).h_full().flex_none().px(12).pt(18).pb(14).gap(2).border_r(1).border_color(t.border)
-      .child(div().px(10).pb(14).text_size(18).font_semibold().text_color(t.foreground).child("Flockbook"))
+      .child(div().px(10).pb(14).text_size(18).font_semibold().text_color(t.foreground).child("Loomr"))
       .children(SECTIONS.map((s, i) => {
         const on = this.section === s.id;
         return h_flex().id(`set-nav-${s.id}`).h(34).px(10).gap(10).items_center().rounded(8).text_size(13.5)

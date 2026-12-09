@@ -4,15 +4,15 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/loomr-flockbook/resources.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { command } from "../mods/loomr-flockbook/top.js";
-import { SideView } from "../mods/loomr-flockbook/side.js";
-import { ChatView } from "../mods/loomr-flockbook/chat.js";
-import { KEY_SCREEN, KEY_SIDEBAR, KEY_WIN_H } from "../mods/loomr-flockbook/state.js";
+import * as R from "../mods/loomr/resources.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
+import { command } from "../mods/loomr/top.js";
+import { SideView } from "../mods/loomr/side.js";
+import { ChatView } from "../mods/loomr/chat.js";
+import { KEY_SCREEN, KEY_SIDEBAR, KEY_WIN_H } from "../mods/loomr/state.js";
 import { calls } from "./stub/ui.mjs";
 import { readFileSync } from "node:fs";
-import { columnWidth } from "../mods/loomr-flockbook/estimate.js";
+import { columnWidth } from "../mods/loomr/estimate.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (cmd) => ({ type: "header", protocol: 1, sidecar: "0.1.0", cmd });
@@ -192,7 +192,7 @@ test("⌘⇧R toggles the window; one left from before a restart does not count 
   fake.shared[R.KEY_WIN_W] = 1000; fake.shared[KEY_WIN_H] = 800;
   command("resources");
   const spec = log.overlays.at(-1);
-  assert.deepEqual([spec.mod, spec.kind, spec.frame, spec.key, spec.props.view, spec.width], ["loomr-flockbook", "window", "none", undefined, "resources", 320]);
+  assert.deepEqual([spec.mod, spec.kind, spec.frame, spec.key, spec.props.view, spec.width], ["loomr", "window", "none", undefined, "resources", 320]);
   assert.deepEqual(spec.at, { x: 1000 - 320 - 12, y: 60 });
   assert.equal(fake.shared[R.KEY_OPEN], "o1");
   command("resources");
@@ -488,7 +488,7 @@ test("row actions use icons that say what they do", () => {
   assert.match(iconOf("res-close"), /\/icons\/close\.svg$/, "close the window: still the ×");
   assert.deepEqual(["res-jump-a", "res-copy-a", "res-remove-a"].map((id) => byId(el, id)._a.tooltip), ["Show in chat", "Copy", "Remove from list"]);
   for (const name of ["message", "copy", "eye-off"]) {
-    const s = readFileSync(new URL(`../mods/loomr-flockbook/icons/${name}.svg`, import.meta.url), "utf8");
+    const s = readFileSync(new URL(`../mods/loomr/icons/${name}.svg`, import.meta.url), "utf8");
     assert.match(s, /Lucide.*ISC/, `${name}: says where it is from`);
     assert.match(s, /viewBox="0 0 24 24"/);
     assert.match(s, /stroke-width="2\.2"/, `${name}: as thin as the other icons (1.5 of 16)`);

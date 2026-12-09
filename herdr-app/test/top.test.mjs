@@ -5,10 +5,10 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { SideView } from "../mods/loomr-flockbook/side.js";
-import { command, syncScreen, BAR_H } from "../mods/loomr-flockbook/top.js";
-import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent, SPIN_MS } from "../mods/loomr-flockbook/state.js";
-import { TermBar } from "../mods/loomr-flockbook/termbar.js";
+import { SideView } from "../mods/loomr/side.js";
+import { command, syncScreen, BAR_H } from "../mods/loomr/top.js";
+import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent, SPIN_MS } from "../mods/loomr/state.js";
+import { TermBar } from "../mods/loomr/termbar.js";
 
 const tab = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: null, panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: null, working_since: null, ...extra });
 
@@ -75,11 +75,11 @@ test("key commands: move tab, open terminal, toggle sidebar", () => {
   assert.deepEqual(log.overlays.at(-1).layout.children[1].content, { terminal: "t1" });
 });
 
-test("sidebar defaults to visible and reads saved loomr-flockbook layout state", async () => {
+test("sidebar defaults to visible and reads saved loomr layout state", async () => {
   await loadSidebar();
   assert.equal(sidebarShown(), true);
   reset();
-  fake.readText = (p) => (p.endsWith("/layouts/.state/loomr-flockbook.json") ? JSON.stringify({ nodes: { sidebar: { hidden: true } } }) : null);
+  fake.readText = (p) => (p.endsWith("/layouts/.state/loomr.json") ? JSON.stringify({ nodes: { sidebar: { hidden: true } } }) : null);
   await loadSidebar();
   assert.equal(sidebarShown(), false);
   fake.readText = null;
@@ -139,7 +139,7 @@ test("a tab with no agent: Terminal and ctrl-` open its focused terminal, else i
   fake.spaces[0].tabs.forEach((x) => { x.active = x.id === "tb-sh"; });
   const zsh = { key: "zsh", name: "zsh", icon: "icons/zsh.svg", tint: true, agent: false, shell: true };
   const pane = (p, terminal, focused) => ({ pane: p, terminal, tab: "tb-sh", title: "", cwd: "/w/app", branch: "main", status: null, app: null, program: zsh, focused, zoomed: false, movable: true });
-  fake.panes = [{ pane: "p-m", terminal: null, mod: "loomr-flockbook", tab: "tb-sh", title: "Loomr", focused: false },
+  fake.panes = [{ pane: "p-m", terminal: null, mod: "loomr", tab: "tb-sh", title: "Loomr", focused: false },
     pane("p-s1", "s1", false), pane("p-s2", "s2", true), { ...pane("p-x", "t1", true), tab: "tb-t1" }];
   const el = new SideView(fakeCx()).render(fakeCx());
   assert.ok(byId(el, "terminal"));
@@ -156,7 +156,7 @@ test("a tab with no agent: Terminal and ctrl-` open its focused terminal, else i
 
 test("the spinner: one turn per 900 ms, a short arc over a faint ring", () => {
   assert.ok(SPIN_MS >= 900 && SPIN_MS <= 1000, String(SPIN_MS));
-  const svg = readFileSync(new URL("../mods/loomr-flockbook/icons/spinner.svg", import.meta.url), "utf8");
+  const svg = readFileSync(new URL("../mods/loomr/icons/spinner.svg", import.meta.url), "utf8");
   const ring = /<circle[^>]*r="([\d.]+)"[^>]*stroke-opacity="([\d.]+)"/.exec(svg);
   assert.ok(ring && Number(ring[2]) <= 0.4, "a faint full ring");
   const arc = /<path d="M([\d.]+) ([\d.]+)a([\d.]+) ([\d.]+) 0 0 1 ([\d.-]+) ([\d.-]+)"/.exec(svg);

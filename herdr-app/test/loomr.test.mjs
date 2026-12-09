@@ -1,4 +1,4 @@
-// Native loomr-flockbook integration & unit tests (runs under both `bun test` and `npm test`).
+// Native loomr integration & unit tests (runs under both `bun test` and `npm test`).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,19 +12,19 @@ import { agent, space } from "./fixtures.mjs";
 import {
   FOLD, isFoldId, visibleRows, foldLabel, shownIndexOf, pureFor, orchestrators, guardedTerminals,
   realName, engineOf, agentTitle, tabTitle, orchestratorFirst, mergeQuoteText, mergeSkills, fuzzyCommands,
-} from "../mods/loomr-flockbook/pure.js";
-import { KEY_QUOTE, applyComposerQuote } from "../mods/loomr-flockbook/loomr.js";
-import { Composer, matchCommands } from "../mods/loomr-flockbook/composer.js";
-import { ChatView } from "../mods/loomr-flockbook/chat.js";
-import { SideView } from "../mods/loomr-flockbook/side.js";
-import { SettingsView, SECTIONS } from "../mods/loomr-flockbook/settings.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { KEY_SIDEBAR } from "../mods/loomr-flockbook/state.js";
-import * as R from "../mods/loomr-flockbook/resources.js";
+} from "../mods/loomr/pure.js";
+import { KEY_QUOTE, applyComposerQuote } from "../mods/loomr/loomr.js";
+import { Composer, matchCommands } from "../mods/loomr/composer.js";
+import { ChatView } from "../mods/loomr/chat.js";
+import { SideView } from "../mods/loomr/side.js";
+import { SettingsView, SECTIONS } from "../mods/loomr/settings.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
+import { KEY_SIDEBAR } from "../mods/loomr/state.js";
+import * as R from "../mods/loomr/resources.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
-const modDir = join(here, "..", "mods", "loomr-flockbook");
+const modDir = join(here, "..", "mods", "loomr");
 
 const me = (id, text) => ({ id, k: "user", text });
 const note = (id, from = "t2 docs-worker") => ({ id, k: "user", from, text: "<hc from> 协作 " + id });
@@ -259,19 +259,22 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
-  // Settings puts 编排者模式 first in General → CHAT.
+  // Settings shows Loomr title and puts 编排者模式 first in General → CHAT.
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
-  assert.match(textOf(new SettingsView(fakeCx()).render(fakeCx())), /编排者模式/);
+  const setEl = new SettingsView(fakeCx()).render(fakeCx());
+  assert.match(textOf(byId(setEl, "set-nav")), /^Loomr/);
+  assert.match(textOf(setEl), /编排者模式/);
 });
 
-test("red lines & packaging: MIT LICENSE intact, dead modules gone, resources.js kept, zero flockbook mod refs, herdr-app check passes", () => {
+test("red lines & packaging: MIT LICENSE intact, mod named loomr, dead modules gone, resources.js kept, zero legacy mod refs, herdr-app check passes", () => {
   const license = readFileSync(join(repoRoot, "LICENSE"), "utf8");
   assert.match(license, /MIT License/);
   assert.match(license, /Copyright \(c\) 2026 Minchen Lee/);
   assert.ok(existsSync(join(repoRoot, "THIRD_PARTY_NOTICES.md")));
 
   const modJson = JSON.parse(readFileSync(join(modDir, "mod.json"), "utf8"));
-  assert.equal(modJson.title, "loomr-flockbook");
+  assert.equal(modJson.name, "loomr");
+  assert.equal(modJson.title, "Loomr");
 
   for (const dead of ["needs.js", "overview.js", "since.js", "glance.js", "phone.js"]) {
     assert.ok(!existsSync(join(modDir, dead)), `${dead} should be deleted`);
@@ -281,8 +284,8 @@ test("red lines & packaging: MIT LICENSE intact, dead modules gone, resources.js
   }
   for (const f of readdirSync(modDir).filter((x) => x.endsWith(".js"))) {
     const src = readFileSync(join(modDir, f), "utf8");
-    assert.doesNotMatch(src, /\bmod\s*(:|===)\s*"flockbook"/, `${f} still references mod "flockbook"`);
-    assert.doesNotMatch(src, /mods\/flockbook\b/, `${f} still references mods/flockbook`);
+    assert.doesNotMatch(src, /\bmod\s*(:|===)\s*"(flockbook|loomr-flockbook)"/, `${f} still references legacy mod name`);
+    assert.doesNotMatch(src, /mods\/(flockbook|loomr-flockbook)\b/, `${f} still references legacy mods/ path`);
   }
 
   const check = spawnSync("herdr-app", ["check", modDir], { encoding: "utf8" });

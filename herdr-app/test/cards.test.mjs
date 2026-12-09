@@ -4,8 +4,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { Cards, wanted, answersFor, draftFor } from "../mods/loomr-flockbook/cards.js";
-import { KEY_AGENT } from "../mods/loomr-flockbook/state.js";
+import { Cards, wanted, answersFor, draftFor } from "../mods/loomr/cards.js";
+import { KEY_AGENT } from "../mods/loomr/state.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (command) => ({ type: "header", protocol: 1, sidecar: "0.1.0", command });
@@ -132,7 +132,7 @@ test("not wanted: the card is dropped and card is not read", async () => {
 
 test("no view makes input state while it draws (herdr-app refuses it)", async () => {
   const { made } = await import("./stub/ui.mjs");
-  const { ChatView } = await import("../mods/loomr-flockbook/chat.js");
+  const { ChatView } = await import("../mods/loomr/chat.js");
   cardNow = { ...question };
   fake.exec = (_c, args) => args[0] === "card" ? jl(header("card"), cardNow, end)
     : args[0] === "feed" ? jl(header("feed"), { type: "log", agent: "claude", path: "/l", start: 0, size: 1, cursor: "c" }, { type: "splice", at: 0, count: 1 }, { type: "row", id: "u1", k: "user", text: "hi" }, end)

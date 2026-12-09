@@ -6,9 +6,9 @@ import { fake, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/loomr-flockbook/resources.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { KEY_AGENT } from "../mods/loomr-flockbook/state.js";
+import * as R from "../mods/loomr/resources.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
+import { KEY_AGENT } from "../mods/loomr/state.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (cmd) => ({ type: "header", protocol: 1, sidecar: "0.1.0", cmd });

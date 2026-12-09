@@ -5,11 +5,11 @@ import { fake, reset } from "./stub/herdr.mjs";
 import { textOf, calls, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView } from "../mods/loomr-flockbook/chat.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { KEY_FIND, KEY_SCREEN, KEY_WIN_H } from "../mods/loomr-flockbook/state.js";
-import { textY } from "../mods/loomr-flockbook/estimate.js";
-import { placement, findColumn, KEY_FIND_ON, PANEL_W } from "../mods/loomr-flockbook/resources.js";
+import { ChatView } from "../mods/loomr/chat.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
+import { KEY_FIND, KEY_SCREEN, KEY_WIN_H } from "../mods/loomr/state.js";
+import { textY } from "../mods/loomr/estimate.js";
+import { placement, findColumn, KEY_FIND_ON, PANEL_W } from "../mods/loomr/resources.js";
 
 const jlEnd = (cmd, end, ...lines) => ({ code: 0, stdout: [{ type: "header", protocol: 1, sidecar: "0.1.0", command: cmd }, ...lines, { type: "end", ok: true, ...end }]
   .map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });

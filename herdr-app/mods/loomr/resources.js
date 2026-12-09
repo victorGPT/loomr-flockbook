@@ -37,7 +37,7 @@ export const KEY_SCOPE = "flockbook.res.scope";
 export const KEY_JUMP = "flockbook.res.jump";
 export const KEY_COLLAPSED = "flockbook.res.collapsed";
 export { KEY_WIN_W };
-export const KEY_SIDE_W = "loomr-flockbook.sidebar.width";
+export const KEY_SIDE_W = "loomr.sidebar.width";
 export const seenKey = (t) => `flockbook.res.seen.${t}`;
 export const removedKey = (t) => `flockbook.res.removed.${t}`;
 export const term = bare;
@@ -50,11 +50,11 @@ export const READ_GAP = 24;           // at least this between the window and th
 export const NARROW_W = 720;          // below it: a drawer down the right side
 const GAP = 12, TOP = 60;             // under the 56 px bar
 export const RES_TOP = TOP;
-export const KEY_FIND_ON = "loomr-flockbook.find.on"; // the chat's find bar is open (findbar.js): the window starts under it
+export const KEY_FIND_ON = "loomr.find.on"; // the chat's find bar is open (findbar.js): the window starts under it
 export const FIND_PILL_H = 32;        // the find bar's height (findbar.js)
 export const INPUT_GUESS = 160;       // the chat input's height before chat.js has measured it (one line, status row: about 150)
 const MIN_PANEL = 260;                // less room right of the column: PANEL_W wide over the chat
-export const KEY_INPUT_H = "loomr-flockbook.input.height"; // the chat input's height (chat.js), for the window's bottom
+export const KEY_INPUT_H = "loomr.input.height"; // the chat input's height (chat.js), for the window's bottom
 const INPUT_W = 800, INPUT_SIDE = 16; // the chat input: max_w(800) inside px(16) (composer.js)
 const REFIT_PX = 8;                   // a smaller change in height does not reopen the window
 export const KEY_FRAME = "flockbook.res.frame";
@@ -422,7 +422,7 @@ export function placeNow() {
 function openPanel(p, extra = {}, old = null) {
   if (shared(KEY_RUN) !== RUN) setShared(KEY_RUN, RUN);
   setShared(KEY_FRAME, p);
-  const id = openOverlay({ mod: "loomr-flockbook", props: { view: "resources", drawer: p.drawer, ...extra }, kind: "window", frame: "none",
+  const id = openOverlay({ mod: "loomr", props: { view: "resources", drawer: p.drawer, ...extra }, kind: "window", frame: "none",
     at: p.at, width: p.width, height: p.height });
   setShared(KEY_OPEN, id);
   if (old && old !== id) closeOverlay(old);

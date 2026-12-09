@@ -2,9 +2,9 @@
 // (mdblocks.js: where a match in a row's text is in each TextView's markdown).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyFeed, applyFeed, applyOlder, olderFrom, openWindow, newerFrom, applyNewer, closeWindow, liveRows } from "../mods/loomr-flockbook/feedstate.js";
-import { newFind, searchFrom, applySearch, label, step, current, marksFor, progress, LIMIT } from "../mods/loomr-flockbook/find.js";
-import { codeMarkdown, codeCopyText, linkedMarkdown, markRanges, markdownView, splitBlocks, tableCells, MARK, MARK_CURRENT } from "../mods/loomr-flockbook/mdblocks.js";
+import { emptyFeed, applyFeed, applyOlder, olderFrom, openWindow, newerFrom, applyNewer, closeWindow, liveRows } from "../mods/loomr/feedstate.js";
+import { newFind, searchFrom, applySearch, label, step, current, marksFor, progress, LIMIT } from "../mods/loomr/find.js";
+import { codeMarkdown, codeCopyText, linkedMarkdown, markRanges, markdownView, splitBlocks, tableCells, MARK, MARK_CURRENT } from "../mods/loomr/mdblocks.js";
 
 const row = (id, text = id) => ({ type: "row", id, k: "assistant", text });
 const feed = (start, ids, path = "/l", size = 9000) => ({ lines: [{ type: "log", path, start, size, cursor: "3.a." + start + "." + size + ".x" }, { type: "splice", at: 0, count: ids.length }, ...ids.map((i) => row(i))] });

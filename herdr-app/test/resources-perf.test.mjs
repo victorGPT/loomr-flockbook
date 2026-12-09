@@ -6,8 +6,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import * as R from "../mods/loomr-flockbook/resources.js";
-import { forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
+import * as R from "../mods/loomr/resources.js";
+import { forgetCommands } from "../mods/loomr/sidecar.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = (cmd) => ({ type: "header", protocol: 1, sidecar: "0.1.0", cmd });
@@ -170,7 +170,7 @@ const open = (items, extra = {}) => {
   fake.shared[R.seenKey("t1")] = 0;
   fake.props = { view: "resources", overlay: "o7", ...extra };
   fake.shared[R.KEY_OPEN] = "o7"; fake.shared[R.KEY_RUN] = R.RUN;
-  fake.shared[R.KEY_WIN_W] = 1400; fake.shared["loomr-flockbook.window.height"] = 900;
+  fake.shared[R.KEY_WIN_W] = 1400; fake.shared["loomr.window.height"] = 900;
   return new R.ResourcesView(fakeCx());
 };
 const rowsIn = (el) => (el?.kids ?? []).filter((k) => typeof k?._a?.id === "string" && /^res-(?!group|more|chev)/.test(k._a.id) && !k._a.id.startsWith("res-group"));

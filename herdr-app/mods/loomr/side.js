@@ -111,7 +111,7 @@ export class SideView {
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });
         })
         .children(list.flatMap((s) => (s.active ? [space(s), sideTabs(t, this.floating)] : [space(s)]))))
-      .child(row("side-flockbook", "sliders", "Flockbook", () => showSettings()))
+      .child(row("side-loomr", "sliders", "Loomr", () => showSettings()))
       .child(row("side-settings", "gear", "Settings", () => run("app.settings")));
   }
 }

@@ -5,7 +5,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { space } from "./fixtures.mjs";
-import { SideView } from "../mods/loomr-flockbook/side.js";
+import { SideView } from "../mods/loomr/side.js";
 
 beforeEach(() => {
   reset();

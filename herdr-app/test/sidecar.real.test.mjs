@@ -8,9 +8,9 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fake, reset } from "./stub/herdr.mjs";
-import { call, feed, card, approve, glance, search, older, newer, cachePath, PROTOCOL } from "../mods/loomr-flockbook/sidecar.js";
-import { emptyFeed, applyFeed, openWindow, newerFrom, applyNewer } from "../mods/loomr-flockbook/feedstate.js";
-import { newFind, searchFrom, applySearch } from "../mods/loomr-flockbook/find.js";
+import { call, feed, card, approve, glance, search, older, newer, cachePath, PROTOCOL } from "../mods/loomr/sidecar.js";
+import { emptyFeed, applyFeed, openWindow, newerFrom, applyNewer } from "../mods/loomr/feedstate.js";
+import { newFind, searchFrom, applySearch } from "../mods/loomr/find.js";
 
 const bin = process.env.FLOCKBOOK_MODFEED;
 const skip = !bin || process.platform === "win32" ? "set FLOCKBOOK_MODFEED to a sidecar binary (Unix)" : false;

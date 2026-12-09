@@ -4,9 +4,9 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { tabItems, spaceItems, openMenu, act, MenuView } from "../mods/loomr-flockbook/menu.js";
-import { SideView } from "../mods/loomr-flockbook/side.js";
-import { screenFor, KEY_SCREEN } from "../mods/loomr-flockbook/state.js";
+import { tabItems, spaceItems, openMenu, act, MenuView } from "../mods/loomr/menu.js";
+import { SideView } from "../mods/loomr/side.js";
+import { screenFor, KEY_SCREEN } from "../mods/loomr/state.js";
 
 const tab = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: null, panes: 1, settled: false, ...extra });
 

@@ -10,7 +10,7 @@ import { hasCommand } from "./sidecar.js";
 
 export const BAR_H = 0;
 const SYNC_MS = 300;
-const KEY_CMD = "loomr-flockbook.command";   // last key command and timestamp, so copies don't double-act
+const KEY_CMD = "loomr.command";   // last key command and timestamp, so copies don't double-act
 
 // The status mark at the start of a tab: spinner while working, check when done, dot when waiting, empty ring otherwise.
 export function statusMark(status, t) {
@@ -27,7 +27,7 @@ export function lightsRoom() {
     ? (root.traffic_lights[0] + 60) / (settings().zoom ?? 1) : 12;
 }
 
-// Keys bound to "loomr-flockbook.<command>" in keys.json.
+// Keys bound to "loomr.<command>" in keys.json.
 export function command(c) {
   const tabs = spaceTabs(), tab = activeTab(), i = tabs.findIndex((x) => x.id === tab?.id);
   if (c === "terminal") return openTerminal(currentTerminal());

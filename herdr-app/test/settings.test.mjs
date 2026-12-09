@@ -5,15 +5,15 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { setting, loadConfig, setSetting, configBad, textScale, DEFAULTS, KEY_CONFIG } from "../mods/loomr-flockbook/config.js";
-import { SettingsView, SETTINGS, SECTIONS } from "../mods/loomr-flockbook/settings.js";
-import { SideView } from "../mods/loomr-flockbook/side.js";
-import { Composer } from "../mods/loomr-flockbook/composer.js";
-import { ChatView } from "../mods/loomr-flockbook/chat.js";
-import { command } from "../mods/loomr-flockbook/top.js";
-import { KEY_SCREEN, shownScreen } from "../mods/loomr-flockbook/state.js";
-import { tabItems, act } from "../mods/loomr-flockbook/menu.js";
-import * as sidecar from "../mods/loomr-flockbook/sidecar.js";
+import { setting, loadConfig, setSetting, configBad, textScale, DEFAULTS, KEY_CONFIG } from "../mods/loomr/config.js";
+import { SettingsView, SETTINGS, SECTIONS } from "../mods/loomr/settings.js";
+import { SideView } from "../mods/loomr/side.js";
+import { Composer } from "../mods/loomr/composer.js";
+import { ChatView } from "../mods/loomr/chat.js";
+import { command } from "../mods/loomr/top.js";
+import { KEY_SCREEN, shownScreen } from "../mods/loomr/state.js";
+import { tabItems, act } from "../mods/loomr/menu.js";
+import * as sidecar from "../mods/loomr/sidecar.js";
 
 const HOME = "/home/test/.config/herdr-app";
 const CONFIG = `${HOME}/flockbook/config.json`;
@@ -135,6 +135,7 @@ test("settings layout: General only (no Phone page or Updates); keyboard-reachab
   const v = new SettingsView(fakeCx());
   const el = v.render(fakeCx());
   const side = byId(el, "set-nav");
+  assert.match(textOf(side), /^Loomr/);
   assert.ok(byId(side, "set-nav-general"));
   assert.equal(byId(side, "set-nav-phone"), null);
   assert.equal(byId(side, "set-nav-updates"), null);
@@ -156,18 +157,18 @@ test("settings layout: General only (no Phone page or Updates); keyboard-reachab
 
 const settingsDialogs = () => log.overlays.filter((o) => o.props?.view === "settings");
 function assertDialog(o) {
-  assert.equal(o.mod, "loomr-flockbook");
+  assert.equal(o.mod, "loomr");
   assert.equal(o.kind, "dialog");
   assert.equal(o.frame, undefined);
   assert.ok(!o.modal);
 }
 
-test("the sidebar has a Flockbook row above Settings; it and the key command open the settings dialog", () => {
+test("the sidebar has a Loomr row above Settings; it and the key command open the settings dialog", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   const ids = el.kids.map((k) => k?._a?.id);
-  const at = ids.indexOf("side-flockbook");
+  const at = ids.indexOf("side-loomr");
   assert.ok(at > 0 && at < ids.indexOf("side-settings"), ids.join(","));
-  press(byId(el, "side-flockbook"));
+  press(byId(el, "side-loomr"));
   assert.equal(settingsDialogs().length, 1);
   assertDialog(settingsDialogs()[0]);
   command("settings");
@@ -176,7 +177,7 @@ test("the sidebar has a Flockbook row above Settings; it and the key command ope
 });
 
 test("the settings dialog: close button and reopen", () => {
-  press(byId(new SideView(fakeCx()).render(fakeCx()), "side-flockbook"));
+  press(byId(new SideView(fakeCx()).render(fakeCx()), "side-loomr"));
   fake.props = { view: "settings", overlay: "o1" };
   const v = new SettingsView(fakeCx());
   const el = v.render(fakeCx());

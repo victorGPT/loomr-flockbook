@@ -4,14 +4,14 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId, calls, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView, chipIcon, oneLine } from "../mods/loomr-flockbook/chat.js";
-import { MenuView } from "../mods/loomr-flockbook/menu.js";
-import { parseAnswer, forgetCommands } from "../mods/loomr-flockbook/sidecar.js";
-import { pictureBox, GUTTER } from "../mods/loomr-flockbook/estimate.js";
-import { emptyFeed, applyFeed, applyOlder, olderFrom } from "../mods/loomr-flockbook/feedstate.js";
-import { wrapLines, markdownHeight, rowHeight, LH } from "../mods/loomr-flockbook/estimate.js";
-import { KEY_AGENT, KEY_SCREEN } from "../mods/loomr-flockbook/state.js";
-import { KEY_CONFIG } from "../mods/loomr-flockbook/config.js";
+import { ChatView, chipIcon, oneLine } from "../mods/loomr/chat.js";
+import { MenuView } from "../mods/loomr/menu.js";
+import { parseAnswer, forgetCommands } from "../mods/loomr/sidecar.js";
+import { pictureBox, GUTTER } from "../mods/loomr/estimate.js";
+import { emptyFeed, applyFeed, applyOlder, olderFrom } from "../mods/loomr/feedstate.js";
+import { wrapLines, markdownHeight, rowHeight, LH } from "../mods/loomr/estimate.js";
+import { KEY_AGENT, KEY_SCREEN } from "../mods/loomr/state.js";
+import { KEY_CONFIG } from "../mods/loomr/config.js";
 
 const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
 const header = { type: "header", protocol: 1, sidecar: "0.1.0", command: "feed" };
@@ -243,7 +243,7 @@ test("a call without a result shows as running, not as an approval", async () =>
 });
 
 test("cmd-alt-up / down switch spaces from the chat; other keys pass", async () => {
-  const { spaceKey } = await import("../mods/loomr-flockbook/chat.js");
+  const { spaceKey } = await import("../mods/loomr/chat.js");
   const m = (x) => ({ shift: false, control: false, alt: false, platform: false, function: false, ...x });
   assert.equal(spaceKey({ key: "up", modifiers: m({ platform: true, alt: true }) }), "space.prev");
   assert.equal(spaceKey({ key: "down", modifiers: m({ platform: true, alt: true }) }), "space.next");
@@ -385,9 +385,9 @@ test("no element above a chat reply's text stops the press (Herdr 0.1.13: that m
 });
 
 test("right-click on a code box opens a menu with Copy code (that box as written) and Copy message", async () => {
-  const { MenuView } = await import("../mods/loomr-flockbook/menu.js");
-  const { BAR_H } = await import("../mods/loomr-flockbook/top.js");
-  const { codeBlockAt } = await import("../mods/loomr-flockbook/mdblocks.js");
+  const { MenuView } = await import("../mods/loomr/menu.js");
+  const { BAR_H } = await import("../mods/loomr/top.js");
+  const { codeBlockAt } = await import("../mods/loomr/mdblocks.js");
   const text = "Run:\n\n```\n  tailscale serve 8787\n```\nThen:\n\n```\necho two\n```";
   fake.exec = () => jl(header, logLine("c1"), { type: "splice", at: 0, count: 2 }, user("u1", "hi"), asst("a1", text), end);
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
@@ -418,7 +418,7 @@ test("right-click on a code box opens a menu with Copy code (that box as written
 });
 
 test("Copy message copies the row's markdown as written, for user, assistant and note rows; not for others", async () => {
-  const { MenuView } = await import("../mods/loomr-flockbook/menu.js");
+  const { MenuView } = await import("../mods/loomr/menu.js");
   const reply = "**Done.**\n\n- one\n- two\n\n```sh\nmake\n```";
   const note = { type: "row", id: "n1", k: "user", from: "t2 docs-worker", text: "Notes updated.\nSee notes.md" };
   fake.exec = () => jl(header, logLine("c1"), { type: "splice", at: 0, count: 4 }, user("u1", "Fix `a.rs`, please"), asst("a1", reply),
@@ -462,7 +462,7 @@ test("links in a reply: drawn as Markdown links; the row's height, Copy message 
 
 
 test("a feed with a new cursor version drops the rows read with the old ids; Show in chat then finds the row (Codex R2 P1)", async () => {
-  const { KEY_JUMP } = await import("../mods/loomr-flockbook/resources.js");
+  const { KEY_JUMP } = await import("../mods/loomr/resources.js");
   const chat = new ChatView(fakeCx());
   const f = chat.feed();
   const codex = (cursor, start) => ({ ...logLine(cursor), agent: "codex", start });
@@ -573,7 +573,7 @@ test("pictures: Open picture in the menu is opened by the chat view, once; the p
 });
 
 test("Open picture: an old ask (kept over a restart) opens nothing", async () => {
-  const { KEY_OPEN_PIC, takeOpenPicture } = await import("../mods/loomr-flockbook/menu.js");
+  const { KEY_OPEN_PIC, takeOpenPicture } = await import("../mods/loomr/menu.js");
   const calls = [];
   fake.shared[KEY_OPEN_PIC] = { log: "/l", pic: PIC, at: Date.now() - 60000 };
   assert.ok(takeOpenPicture(null, (...a) => { calls.push(a); return { path: "/x" }; }));
