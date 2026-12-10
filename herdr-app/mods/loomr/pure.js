@@ -114,9 +114,19 @@ export function treeRows(nodes) {
 // SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark.
 export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
 export const SIDE_PL = 10, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
-// A line slot, as stock draws it: 9 x 17 from 4 px above the row, 4 px before the next; a 1.5 px left border,
-// and for the row's own slot a bottom border with a rounded bottom-left corner (╰).
-export const SIDE_LINE = { w: 9, h: 17, mt: -4, mr: 4, stroke: 1.5, r: 6 };
+// A line slot: 9 wide, 4 px before the next, 1.5 px lines, the bend (╰) rounded 6. `bridge`: the flex gap between
+// sidebar rows, which every line crosses upward so a line joins the row above (never reaching into it).
+export const SIDE_LINE = { w: 9, mr: 4, stroke: 1.5, r: 6, bridge: 1 };
+// What a slot draws in a row `h` tall, from its `sideLayout` line: `rail`, a straight left line down the whole row
+// (into the next row: "│" a level that goes on, "├" a child with a later sibling); `bend`, a left + bottom line
+// with a rounded corner from the top down to the mark's middle ("├" and "└", the last child ending in ╰).
+export function lineSlot(l, h) {
+  const top = -SIDE_LINE.bridge;
+  return {
+    rail: l === "│" || l === "├" ? { top, bottom: 0 } : null,
+    bend: l === "├" || l === "└" ? { top, h: Math.round(h / 2) - top } : null,
+  };
+}
 // The first slot's line sits on the axis of a top row's status mark (centred in its SIDE_ICON column).
 export const SIDE_KID_PL = SIDE_PL + SIDE_ICON / 2 - 1;
 // For each row of `treeRows` (in order): its height, font size and left padding; `lines`, stock's tree prefix
@@ -137,6 +147,33 @@ export function sideLayout(rows) {
     const gap = kid && i + 1 < rows.length && depth(rows[i + 1]) === 0 ? SIDE_GROUP_GAP : 0;
     return { h, font, pl: kid ? SIDE_KID_PL : SIDE_PL, kid, lines, gap };
   });
+}
+
+// The active space's rows in two sections: `squads`, each ORCH top row with everything under it; `sessions`, every
+// other top row (a regular tab) with what is under it. `count`: the sessions' top rows.
+export function sideSections(rows) {
+  const squads = [], sessions = [];
+  let into = squads;
+  for (const r of rows) {
+    if ((r.depth ?? 0) === 0) into = r.orch ? squads : sessions;
+    into.push(r);
+  }
+  return { squads, sessions, count: sessions.filter((r) => (r.depth ?? 0) === 0).length };
+}
+export const sessionsLabel = (n, collapsed = false) => `Sessions (${n}) ${collapsed ? "▸" : "▾"}`;
+
+// A terminal address's short form ("hc:t2qm" → "t2qm").
+export const shortAddr = (address) => bare(address).split(/[:/]/).filter(Boolean).pop() ?? "";
+// A regular session's title: a name the person set (the tab's, the terminal's, the pane's), else its engine and short
+// address ("agy · t2qm"), never a bare tab number or a generic app name.
+export function sessionTitle(tab, lead, k) {
+  const prog = [lead?.program?.name, lead?.app, k?.agent];
+  const named = (tab?.named && realName(tab.name, prog)) || [k?.name, lead?.pane_name, lead?.tab_name].map((x) => realName(x, prog)).find(Boolean);
+  if (named) return named;
+  if (!lead) return realName(tab?.name) ?? `shell · tab ${tab?.index ?? "?"}`;
+  const engine = engineOf(lead, k) ?? (String(lead.program?.name ?? "").toLowerCase() || "shell");
+  const addr = shortAddr(lead.address);
+  return addr ? `${engine} · ${addr}` : engine;
 }
 
 // Cross-directory children: live terminals whose HC `parent` chain reaches a key in `have` (the rows already

@@ -5,8 +5,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { linkedKids, treeRows, descendantCounts, foldTree, foldMark, sideLayout, SIDE_GROUP_GAP, SIDE_KID_PL } from "../mods/loomr/pure.js";
-import { sideRows, KEY_FOLDED, toggleFold } from "../mods/loomr/loomr.js";
+import { linkedKids, treeRows, descendantCounts, foldTree, foldMark, sideLayout, sideSections, sessionsLabel, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP, SIDE_KID_PL } from "../mods/loomr/pure.js";
+import { sideRows, KEY_FOLDED, KEY_SESSIONS, toggleFold } from "../mods/loomr/loomr.js";
 import { SideView } from "../mods/loomr/side.js";
 import { KEY_AGENT } from "../mods/loomr/state.js";
 
@@ -14,7 +14,11 @@ const AGY = { key: "antigravity", name: "Antigravity" }, CC = { key: "claude", n
 const tb = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: "idle", panes: 1, settled: false, ...extra });
 const render = () => new SideView(fakeCx()).render(fakeCx());
 const slots = (el, id) => (byId(el, `${id}-tree`)?.kids ?? []).filter((k) => /-line-\d+$/.test(k._a.id ?? ""))
-  .map((k) => (k._a.border_b != null ? "╰" : k._a.border_l != null ? "│" : ""));
+  .map((k) => {
+    const has = (re) => (k.kids ?? []).some((c) => re.test(c._a?.id ?? ""));
+    const rail = has(/-rail-\d+$/), bend = has(/-bend-\d+$/);
+    return bend ? (rail ? "├" : "╰") : rail ? "│" : "";
+  });
 const treeBits = (row) => {
   const out = [];
   const walk = (e) => {
@@ -25,7 +29,7 @@ const treeBits = (row) => {
   walk(row);
   return out;
 };
-const rowIds = (el) => byId(el, "side-tabs").kids.slice(1).map((k) => k._a.id);
+const rowIds = (el) => byId(el, "side-tabs").kids.map((k) => k._a.id).filter((id) => id !== "side-sessions");
 
 beforeEach(() => reset());
 
@@ -110,9 +114,9 @@ test("sideRows: workers in sibling-worktree spaces hang under their ORCH, multi-
   assert.equal(mark("side-agent-t-sh").tag, "div");
   assert.equal(byId(el, "side-agent-t-x1")._a.bg, undefined, "an ext row is never the selected one");
   // Stock tree lines: t-x1 is naw/1's last child, so its kids' first slot is empty ("").
-  assert.deepEqual(ids.map((id) => slots(el, id)), [[], ["╰"], ["╰"], ["", "╰"], ["", "╰"]]);
+  assert.deepEqual(ids.map((id) => slots(el, id)), [[], ["├"], ["╰"], ["", "├"], ["", "╰"]]);
   for (const id of ["side-tab-naw/1"]) assert.deepEqual(treeBits(byId(el, id)), [], "a parent row draws no line");
-  assert.deepEqual(treeBits(byId(el, "side-agent-t-x1")).filter((b) => /-line-/.test(b)), ["side-agent-t-x1-line-0"], "a parent kid: only its own ╰, no stub down");
+  assert.deepEqual(treeBits(byId(el, "side-agent-t-x1")).filter((b) => /-(line|rail|bend)-/.test(b)), ["side-agent-t-x1-line-0", "side-agent-t-x1-bend-0"], "a parent kid: only its own ╰, no stub down");
 });
 
 test("clicks on cross-directory rows: an agent opens in its own space and tab; a plain terminal opens its terminal window", () => {
@@ -195,4 +199,64 @@ test("sidebar fold toggle: ▾ N on rows with workers, click collapses without s
   assert.deepEqual(rowIds(el).length, 5);
   assert.ok(byId(el, "side-tab-naw/2-line-0"));
   assert.deepEqual(fake.shared[KEY_FOLDED], []);
+});
+
+test("sideSections: ORCH squads (with what hangs under them) first, other top rows and theirs under Sessions", () => {
+  const rows = treeRows([{ key: "s1" }, { key: "o", orch: true }, { key: "w", parent: "o" }, { key: "s2" }, { key: "s2k", parent: "s2" }, { key: "o2", orch: true }]);
+  const { squads, sessions, count } = sideSections(rows);
+  assert.deepEqual(squads.map((r) => r.key), ["o", "w", "o2"]);
+  assert.deepEqual(sessions.map((r) => r.key), ["s1", "s2", "s2k"]);
+  assert.equal(count, 2, "N counts the sessions' top rows");
+  assert.deepEqual(sideSections([]), { squads: [], sessions: [], count: 0 });
+  assert.deepEqual([sessionsLabel(3), sessionsLabel(3, true)], ["Sessions (3) ▾", "Sessions (3) ▸"]);
+});
+
+test("sessionTitle: a set name stays; else engine · short address, never a tab number or generic app name", () => {
+  const AG = (address, extra = {}) => ({ address, app: null, program: { key: "antigravity", name: "Antigravity" }, tab_name: "2", pane_name: null, ...extra });
+  assert.equal(sessionTitle({ name: "2", named: false }, AG("hc:t2qm"), { agent: "antigravity" }), "agy · t2qm");
+  assert.equal(sessionTitle({ name: "Antigravity", named: true }, AG("hc:t2qn"), { agent: "antigravity" }), "agy · t2qn");
+  assert.equal(sessionTitle({ name: "6", named: false }, AG("hc:t1z1", { app: "claude-code", program: { key: "claude", name: "Claude Code" } }), null), "claude · t1z1");
+  assert.equal(sessionTitle({ name: "4", named: false }, AG("hc:t2qk", { program: { key: "zsh", name: "zsh" } }), null), "zsh · t2qk");
+  assert.equal(sessionTitle({ name: "review", named: true }, AG("hc:t2qm"), null), "review", "a name the person set stays");
+  assert.equal(sessionTitle({ name: "1", named: false }, AG("hc:t2qm"), { agent: "antigravity", name: "docs-pass" }), "docs-pass");
+  assert.equal(sessionTitle({ name: "4", index: 4, named: false }, null, null), "shell · tab 4");
+  assert.deepEqual([shortAddr("hc:t2qm"), shortAddr("t2qm"), shortAddr(null)], ["t2qm", "t2qm", ""]);
+});
+
+test("lineSlot: ├ and │ rails run the whole row and on across the row gap; ├ / └ bend to the mark's middle; nothing for ''", () => {
+  const h = 26, gap = SIDE_LINE.bridge;
+  assert.equal(gap, 1, "the gap between sidebar rows");
+  for (const l of ["├", "│"]) assert.deepEqual(lineSlot(l, h).rail, { top: -gap, bottom: 0 }, l);
+  for (const l of ["├", "└"]) assert.deepEqual(lineSlot(l, h).bend, { top: -gap, h: h / 2 + gap }, l);
+  assert.equal(lineSlot("└", h).rail, null, "the last child ends in its ╰, no line runs on");
+  assert.equal(lineSlot("│", h).bend, null);
+  assert.deepEqual(lineSlot("", h), { rail: null, bend: null });
+  // Consecutive ├ rows: each rail spans its row from the gap above, so the line is unbroken from row to row.
+  const rows = sideLayout([0, 1, 1, 1].map((depth) => ({ depth })));
+  let y = rows[0].h, bottom = y;
+  for (const r of rows.slice(1)) {
+    y += gap;
+    const s = lineSlot(r.lines[0], r.h);
+    assert.ok(y + (s.rail ?? s.bend).top <= bottom, "starts at or above where the line above ended");
+    bottom = s.rail ? y + r.h : y + s.bend.top + s.bend.h;
+    y += r.h;
+  }
+});
+
+test("sidebar with an ORCH squad and a lone tab: the squad first, then Sessions (1) ▾ open by default", () => {
+  world();
+  fake.spaces[0].tabs.push(tb("naw/9", 9));
+  fake.agents.push(agent("hc:t-solo", "idle", { space: "naw", tab: "naw/9", program: CC, app: "claude-code" }));
+  fake.terminals.push({ address: "t-solo", agent: "claude-code", state: "live" });
+  let el = render();
+  const all = () => byId(el, "side-tabs").kids.map((k) => k._a.id);
+  assert.deepEqual(all(), ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh", "side-sessions", "side-tab-naw/9"]);
+  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (1) ▾");
+  assert.equal(textOf(byId(el, "side-tab-naw/9")), "claude · t-solo");
+  assert.equal(fake.shared[KEY_SESSIONS], undefined, "expanded with nothing stored");
+  byId(el, "side-sessions")._h.on_click({}, fakeCx());
+  assert.equal(fake.shared[KEY_SESSIONS], true);
+  el = render();
+  assert.deepEqual(all(), ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh", "side-sessions"]);
+  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (1) ▸");
 });

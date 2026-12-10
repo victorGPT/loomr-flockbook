@@ -1,5 +1,6 @@
 //! `send` when hc pressed Enter but the agent never started (a multiline paste whose Enter the TUI swallowed): one
-//! more Enter only when the agent's box visibly holds the message just sent; never after a send that started.
+//! more Enter only when the agent, still idle or done after a settle, visibly holds the message just sent in its box.
+//! A multiline send hc says started (the terminal echoed the paste) is checked the same way; a one-line one is not.
 #![cfg(unix)]
 
 mod common;
@@ -41,14 +42,78 @@ fn send(hc: &HcClient, pane: &Pane) -> cards::Done {
 }
 
 #[test]
-fn a_started_send_never_gets_another_enter() {
+fn a_started_one_line_send_never_gets_another_enter() {
+    // One line that hc says started: no look, no key, whatever the screen shows.
     for swallow in [false, true] {
         let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), swallow);
-        let d = send(&hc, &pane);
+        let d = cards::send(&pane, &hc, "Fix the composer.", &[], None, None, None, None);
         assert_eq!(d.result, "sent");
-        assert!(fake.keys().is_empty(), "started: no key, whatever the screen shows ({:?})", fake.keys());
+        assert!(fake.keys().is_empty(), "started: no key ({:?})", fake.keys());
         assert_eq!(fake.calls("terminal.send").len(), 1, "one send");
     }
+}
+
+#[test]
+fn a_started_multiline_send_still_in_the_box_gets_one_enter() {
+    // The repro: a multiline paste echoed by the terminal, so hc says started, yet the agent is idle and the text
+    // sits in its box after the settle. One Enter, the text never typed twice.
+    for status in ["idle", "working"] {
+        let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": status, "started": true}), true);
+        let d = send(&hc, &pane);
+        assert_eq!(d.result, "sent", "{d:?}");
+        assert_eq!(fake.keys(), vec![vec!["enter".to_string()]], "exactly one Enter (hc said {status})");
+        assert_eq!(fake.calls("terminal.send").len(), 1, "the text is never typed twice");
+    }
+    // done is the same as idle.
+    let (fake, hc, pane) = setup("done", json!({"turn": 3, "status": "done", "started": true}), true);
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert_eq!(fake.keys().len(), 1);
+}
+
+#[test]
+fn a_started_multiline_send_that_went_gets_no_key() {
+    // The box is empty after the settle: it went.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), false);
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert!(fake.keys().is_empty(), "empty box: no key");
+    // The agent is working now, even with the text still drawn in the box: no key.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), true);
+    fake.on_send(Some(Arc::new(|a, text, st| {
+        st.screens.insert(a.into(), agy_screen(&text.replace('\n', "\n  ")));
+        st.terminals = vec![agy("working")];
+    })));
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert!(fake.keys().is_empty(), "working: no key");
+}
+
+#[test]
+fn a_started_multiline_send_with_a_dialog_or_other_text_gets_no_key() {
+    // Blocked now (a dialog would take the key): no key.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), true);
+    fake.on_send(Some(Arc::new(|a, text, st| {
+        st.screens.insert(a.into(), agy_screen(&text.replace('\n', "\n  ")));
+        st.terminals = vec![agy("blocked")];
+    })));
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert!(fake.keys().is_empty(), "blocked: no key");
+    // hc itself said blocked: no look, no key.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "blocked", "started": true}), true);
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert!(fake.keys().is_empty(), "hc said blocked: no key");
+    // Unrelated text in the box: not ours, no key.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), false);
+    fake.on_send(Some(Arc::new(|a, _t, st| { st.screens.insert(a.into(), agy_screen("someone else's draft")); })));
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert!(fake.keys().is_empty(), "other text: no key");
+}
+
+#[test]
+fn a_tall_paste_is_known_by_its_last_line() {
+    // The box scrolled: only the tail of the message shows. Still ours, one Enter.
+    let (fake, hc, pane) = setup("idle", json!({"turn": 0, "status": "idle", "started": true}), false);
+    fake.on_send(Some(Arc::new(|a, _t, st| { st.screens.insert(a.into(), agy_screen("Third line.")); })));
+    assert_eq!(send(&hc, &pane).result, "sent");
+    assert_eq!(fake.keys().len(), 1);
 }
 
 #[test]

@@ -18,13 +18,6 @@ export function tabMarks(tabs) {
   return { shown: live.slice(0, 3), more: live.length - 3 };
 }
 
-// Two letters for the monogram: the first letters of the first two words, else the first two letters.
-export function monogram(name) {
-  const words = String(name || "?").split(/[\s\-_/.]+/).filter(Boolean);
-  const s = words.length >= 2 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2);
-  return s.toUpperCase();
-}
-
 export class SideView {
   constructor(cx) {
     this.peek = props()?.peek === true ? props().overlay ?? null : null;
@@ -73,9 +66,8 @@ export class SideView {
         })
         .when(Boolean(line), (el) => el.child(div().id("space-drop-line").absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
           .when(line.after, (l) => l.bottom(-1.5)).when(!line.after, (l) => l.top(-1.5))))
-        .child(div().size(22).flex_none().rounded(6).flex().items_center().justify_center().text_size(10.5).font_semibold()
-          .bg(t.raised).border(1).border_color(t.border).text_color(t.muted).child(monogram(s.name)))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(s.active ? t.foreground : t.muted).child(s.name))
+        .child(div().id(`space-name-${s.id}`).flex_1().min_w(0).truncate().text_size(13.5)
+          .font_weight(s.active ? 600 : 500).text_color(s.active ? t.foreground : t.muted).child(s.name))
         .child(h_flex().gap(4).items_center().flex_none()
           .children(shown.map((tab) => statusMark(tab.status, t) ?? div().size(6).rounded(3).bg(t.dim)))
           .when(more > 0, (el) => el.child(div().text_size(11).text_color(t.muted).child(`+${more}`))));

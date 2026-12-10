@@ -7,7 +7,7 @@ import { statusMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems } from "./menu.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { setting } from "./config.js";
-import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, linkedKids, foldTree, foldMark, mergeQuoteText, ORCH, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON } from "./pure.js";
+import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, sideSections, sessionsLabel, sessionTitle, lineSlot, linkedKids, foldTree, foldMark, mergeQuoteText, ORCH, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL } from "./pure.js";
 
 export const SIDE_HEAD_H = 56;
 const KEY_GUARDED = "loomr.guarded";
@@ -87,6 +87,11 @@ export function toggleFold(key) {
   s.has(key) ? s.delete(key) : s.add(key);
   setShared(KEY_FOLDED, [...s]);
 }
+// The Sessions section (regular tabs) collapsed in the sidebar; shared like KEY_FOLDED. Default: expanded.
+export const KEY_SESSIONS = "loomr.side.sessions.collapsed";
+export const sessionsCollapsed = () => shared(KEY_SESSIONS) === true;
+export const toggleSessions = () => setShared(KEY_SESSIONS, !sessionsCollapsed());
+
 // An ext row's click: that agent in its own space and tab; a terminal with no agent opens its terminal window.
 function openLinked(r) {
   if (r.agent) return showAgentAnywhere(r.agent);
@@ -97,29 +102,34 @@ export function sideTabs(t, floating = false) {
   const all = sideRows(), tabs = all.filter((r) => r.lead).map((r) => r.tab), cur = currentAgent();
   const split = new Set(all.filter((r) => !r.lead && !r.ext).map((r) => r.tab.id));
   const kidOn = Boolean(cur) && all.some((r) => !r.lead && !r.ext && r.agent.address === cur.address);
-  const rows = foldTree(all, folded()), layout = sideLayout(rows);
-  // A child's tree prefix, inline before its mark as in stock Herdr agents/main.js: one slot per level, each a
-  // single element (a left border, plus a bottom border and a rounded corner for ├ / └). A top row draws none.
-  const slot = (id, l, k) => div().id(`${id}-line-${k}`).self_start().mt(SIDE_LINE.mt).w(SIDE_LINE.w).h(SIDE_LINE.h).mr(SIDE_LINE.mr).flex_none()
-    .when(Boolean(l), (el) => el.border_l(SIDE_LINE.stroke).border_color(t.border))
-    .when(l === "└" || l === "├", (el) => el.border_b(SIDE_LINE.stroke).rounded_bl(SIDE_LINE.r));
+  const { squads, sessions, count } = sideSections(all), shut = sessionsCollapsed(), fold = folded();
+  // A child's tree prefix, inline before its mark: one slot per level, as tall as the row. A "│" or "├" slot's rail
+  // runs the whole row and on into the next, so consecutive children join with no gap; the bend of "├" / "└" ends at
+  // the mark in a rounded ╰. Lines only reach up across the gap between rows: a top row draws none, and none enters it.
+  const slot = (id, l, k, h) => {
+    const s = lineSlot(l, h);
+    return div().id(`${id}-line-${k}`).relative().w(SIDE_LINE.w).h(h).mr(SIDE_LINE.mr).flex_none()
+      .when(Boolean(s.rail), (el) => el.child(div().id(`${id}-rail-${k}`).absolute().left(0).top(s.rail.top).bottom(s.rail.bottom)
+        .w(SIDE_LINE.w).border_l(SIDE_LINE.stroke).border_color(t.border)))
+      .when(Boolean(s.bend), (el) => el.child(div().id(`${id}-bend-${k}`).absolute().left(0).top(s.bend.top).w(SIDE_LINE.w).h(s.bend.h)
+        .border_l(SIDE_LINE.stroke).border_b(SIDE_LINE.stroke).rounded_bl(SIDE_LINE.r).border_color(t.border)));
+  };
   const markCol = (id, g, mark) => g.kid
-    ? h_flex().id(`${id}-tree`).h_full().flex_none().items_center().children(g.lines.map((l, k) => slot(id, l, k)))
+    ? h_flex().id(`${id}-tree`).h_full().flex_none().items_center().children(g.lines.map((l, k) => slot(id, l, k, g.h)))
       .child(h_flex().w(SIDE_KID_ICON).flex_none().justify_center().child(mark))
     : h_flex().w(SIDE_ICON).flex_none().justify_center().child(mark);
-  const row = (r, i) => {
+  const row = (r, g, session) => {
     const { tab, agent: a, lead, ext } = r;
     const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
     const on = !ext && tab.active && (lead ? !kidOn : cur?.address === a.address);
-    const g = layout[i];
     const orch = isOrch(a);
     // An ext row is named against this space: its worktree folder may be its own space's name, and tells it apart here.
-    const label = lead ? tabLabelOf(tab) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: activeSpace()?.name ?? "" }) : agentLabel(a);
+    const label = lead && session && !orch && !r.depth ? sessionTitle(tab, a, termOf(a?.address)) : lead ? tabLabelOf(tab) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: activeSpace()?.name ?? "" }) : agentLabel(a);
     const engine = orch ? engineOf(a, termOf(a.address)) : null;
     const open = lead ? () => showTab(tab, kids ? a.address : null) : ext ? () => openLinked(r) : () => showAgent(a.address, tab);
     const address = a?.address ?? r.term?.address;
     const menu = lead ? () => tabItems(tab, { agent: tabAgents(tab.id)[0] ?? null, list: tabs }) : () => [{ label: "Open terminal", act: "terminal", args: { address } }];
-    const fold = div().id(`${id}-fold`).flex_none().h(18).px(6).flex().items_center().rounded(9).text_size(11).text_color(t.dim)
+    const toggle = div().id(`${id}-fold`).flex_none().h(18).px(6).flex().items_center().rounded(9).text_size(11).text_color(t.dim)
       .tooltip(r.collapsed ? "Show workers" : "Hide workers").hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleFold(r.key); cx?.notify?.(); })
       .child(foldMark(r.count, r.collapsed));
@@ -134,13 +144,19 @@ export function sideTabs(t, floating = false) {
         .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === ORCH ? t.accent : t.foreground)).child(label))
         .when(orch && label !== ORCH, (el) => el.child(div().id(`side-orch-${tab.id}`).flex_none().h(16).px(6).flex().items_center().rounded(8).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child(ORCH)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(engine))))
-      .when(r.count > 0, (el) => el.child(fold));
+      .when(r.count > 0, (el) => el.child(toggle));
   };
-  return v_flex().id("side-tabs").pl(12).pt(2).pb(6).gap(1)
-    .child(h_flex().h(28).pl(10).pr(4).gap(6).items_center()
-      .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Tabs"))
-      .child(button(t, "side-tab-new", svg(icon("plus")).size(12), openNewTab, 20, "New tab (⌘T)")))
-    .children(rows.length ? rows.map(row) : [div().px(10).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
+  const list = (part, session) => { const shown = foldTree(part, fold), layout = sideLayout(shown); return shown.map((r, i) => row(r, layout[i], session)); };
+  // The Sessions header: click folds the regular tabs away and back ("Sessions (N) ▾" / "▸").
+  const head = h_flex().id("side-sessions").h(28).pl(SIDE_PL).pr(10).items_center().rounded(7)
+    .when(squads.length > 0, (el) => el.mt(8))
+    .text_size(11.5).font_semibold().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(shut ? "Show sessions" : "Hide sessions")
+    .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleSessions(); cx?.notify?.(); })
+    .child(div().flex_1().min_w(0).truncate().child(sessionsLabel(count, shut)));
+  const kids = [...list(squads, false), ...(count ? [head, ...(shut ? [] : list(sessions, true))] : [])];
+  return v_flex().id("side-tabs").pl(12).pt(2).pb(6).gap(SIDE_LINE.bridge)
+    .children(all.length ? kids : [div().px(10).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
 }
 
 export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "Sidebar (⌘B)")

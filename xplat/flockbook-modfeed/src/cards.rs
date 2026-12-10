@@ -113,15 +113,35 @@ pub const UNSUBMITTED: &str = "The text is in the agent's box but did not go. Pr
 /// How long a send may have taken for `submit_check` to still look: past it, its key could outlast the mod's 30 s.
 pub const SUBMIT_CHECK_WITHIN: std::time::Duration = std::time::Duration::from_secs(12);
 
-/// hc pasted the text and pressed Enter, and says the agent did not go `working` (`started: false`) though it was
-/// idle or done when the text went in: a TUI still taking in a paste can swallow that Enter, and the message then
-/// sits in its box. One look at the screen: only when the agent's box shows this message, Enter goes once more,
-/// behind the key gate (the Enter hc meant to press; nothing else is in the box but what it typed). Any doubt (it
-/// started, no status, `working` (a message may queue), `blocked` (a dialog would take the key), a screen not read,
-/// a box not found or without this text, a slow send): `sent` as hc said, no key.
+/// How long `submit_check` lets a TUI settle (finish taking in a paste, or start its turn) before it looks.
+pub const SUBMIT_SETTLE: std::time::Duration = std::time::Duration::from_millis(350);
+
+/// hc pasted the text and pressed Enter, but a TUI still taking in a paste can swallow that Enter, and the message
+/// then sits in its box. hc's `started` cannot always tell: `false` when the agent never went `working`, but a
+/// multiline paste can also come back `started: true` only because the terminal echoed it. So the look runs when hc
+/// says `started: false` on an idle or done agent, or for any multiline text it says started. After `SUBMIT_SETTLE`,
+/// one fresh status and one screen read: only when the agent is still idle or done and its box still shows this
+/// message, Enter goes once more, behind the key gate (the Enter hc meant to press). Any doubt (no `started`,
+/// `blocked` or `working` from hc on a `started: false`, an agent now `working` or `blocked`, a screen not read, a
+/// box not found, empty, or with other text, a slow send): `sent` as hc said, no key.
 fn submit_check(pane: &Pane, client: &HcClient, kind: &str, text: &str, report: &herdr_core::hc::SendReport, took: std::time::Duration) -> Done {
     let sent = Done::new("sent", None);
-    if report.started != Some(false) || !matches!(report.status.as_deref(), Some("idle" | "done")) || took > SUBMIT_CHECK_WITHIN {
+    let idle = matches!(report.status.as_deref(), Some("idle" | "done"));
+    let look = match report.started {
+        Some(false) => idle,
+        Some(true) => text.contains('\n') && report.status.as_deref() != Some("blocked"),
+        None => false,
+    };
+    if !look || took > SUBMIT_CHECK_WITHIN {
+        return sent;
+    }
+    std::thread::sleep(SUBMIT_SETTLE);
+    let still_idle = client.snapshot().ok().is_some_and(|ws| {
+        crate::locate::pane(&ws, &pane.id)
+            .and_then(|p| p.agent.as_ref())
+            .is_some_and(|a| matches!(a.status, AgentStatus::Idle | AgentStatus::Done))
+    });
+    if !still_idle {
         return sent;
     }
     let Ok(screen) = client.visible_text(&pane.id) else { return sent };

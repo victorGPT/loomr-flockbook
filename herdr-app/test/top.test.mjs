@@ -16,7 +16,7 @@ beforeEach(() => {
   reset();
   fake.spaces = [space("sp1", { tabs: [tab("tb-t1", 1, { active: true, status: "working", name: "api", named: true }), tab("tb-t2", 2, { status: "done" }),
     tab("tb-t3", 3, { status: "blocked" }), tab("tb-sh", 4), tab("tb-gone", 5, { settled: true })] })];
-  fake.agents = [agent("t1", "working", { tab_name: "api" }), agent("t2", "done"), agent("t3", "blocked", { codex: true, program: { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: true, agent: true } }),
+  fake.agents = [agent("t1", "working", { tab_name: "api" }), agent("t2", "done"), agent("t3", "blocked", { codex: true, app: "codex", program: { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: true, agent: true } }),
     agent("t9", "idle", { space: "sp2" })];
   fake.layout = { id: "root", traffic_lights: [18, 22], children: [{ id: "sidebar", hidden: false }, { id: "screen", active: "chat" }] };
 });
@@ -27,8 +27,33 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   assert.ok(byId(el, "side-tab-tb-t1") && byId(el, "side-tab-tb-t2") && byId(el, "side-tab-tb-t3") && byId(el, "side-tab-tb-sh"));
   assert.equal(byId(el, "side-tab-tb-gone"), null, "a settled tab is omitted");
   assert.match(textOf(byId(el, "side-tab-tb-t1")), /api/);
-  assert.match(textOf(byId(el, "side-tab-tb-t3")), /Codex/);
-  assert.match(textOf(byId(el, "side-tab-tb-sh")), /^4/);
+  // Unnamed regular sessions: engine · short address, never a bare tab number or a generic app name.
+  assert.equal(textOf(byId(el, "side-tab-tb-t2")), "claude · t2");
+  assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3");
+  assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
+});
+
+test("no ORCH here: every tab sits under Sessions (N), expanded by default; a click folds it and back", () => {
+  const render = () => new SideView(fakeCx()).render(fakeCx());
+  let el = render();
+  const ids = () => byId(el, "side-tabs").kids.map((k) => k._a.id);
+  assert.deepEqual(ids(), ["side-sessions", "side-tab-tb-t1", "side-tab-tb-t2", "side-tab-tb-t3", "side-tab-tb-sh"]);
+  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▾");
+  assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header: the top New tab row stays");
+  assert.ok(byId(el, "side-new"));
+  assert.doesNotMatch(textOf(byId(el, "side-tabs")), /\bTabs\b/);
+  let stopped = 0;
+  const cx = fakeCx(); cx.stop_propagation = () => { stopped++; };
+  byId(el, "side-sessions")._h.on_click({}, cx);
+  assert.equal(stopped, 1);
+  assert.deepEqual(log.run, [], "folding switches no tab");
+  el = render();
+  assert.deepEqual(ids(), ["side-sessions"]);
+  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▸");
+  byId(el, "side-sessions")._h.on_click({}, cx);
+  el = render();
+  assert.equal(ids().length, 5);
+  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▾");
 });
 
 test("status marks in sidebar tabs: spinner while working, check when done, dot when blocked, ring when idle", () => {
@@ -85,11 +110,12 @@ test("sidebar defaults to visible and reads saved loomr layout state", async () 
   fake.readText = null;
 });
 
-test("no tabs: a plain note, and + stays", () => {
+test("no tabs: a plain note, no Sessions header, and the top New tab row stays", () => {
   fake.agents = []; fake.spaces[0].tabs = [];
   const el = new SideView(fakeCx()).render(fakeCx());
   assert.match(textOf(el), /No tabs in this space/);
-  assert.ok(byId(el, "side-tab-new"));
+  assert.equal(byId(el, "side-sessions"), null);
+  assert.ok(byId(el, "side-new"));
 });
 
 test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its right-click menu", () => {

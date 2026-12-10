@@ -157,7 +157,11 @@ test("treeRows: parent → child depth-first, ORCH subtrees first, same-tab home
 
 // What a sidebar row draws of the tree: its line slots ("╰" a bend, "│" a straight line, "" an empty slot).
 const slots = (el, id) => (byId(el, `${id}-tree`)?.kids ?? []).filter((k) => /-line-\d+$/.test(k._a.id ?? ""))
-  .map((k) => (k._a.border_b != null ? "╰" : k._a.border_l != null ? "│" : ""));
+  .map((k) => {
+    const has = (re) => (k.kids ?? []).some((c) => re.test(c._a?.id ?? ""));
+    const rail = has(/-rail-\d+$/), bend = has(/-bend-\d+$/);
+    return bend ? (rail ? "├" : "╰") : rail ? "│" : "";
+  });
 // Every tree-line element anywhere in a row: an id of a line, rail, elbow, branch or tree, or a left/bottom border.
 const treeBits = (row) => {
   const out = [];
@@ -181,8 +185,8 @@ test("sideLayout: row sizes, stock tree-line prefixes (├ └ │ and empty), t
   assert.deepEqual(sideLayout([0, 1, 2, 2, 0].map((depth) => ({ depth }))).map((r) => r.lines), [[], ["└"], ["", "├"], ["", "└"], []]);
   // Every kid row has one slot per depth; a top row (parent or not) has none.
   L.forEach((r, i) => assert.equal(r.lines.length, [0, 1, 1, 2, 1, 0, 0, 1][i]));
-  // Stock agents/main.js slot: 9 x 17 from 4 px above the row, 4 px before the next, 1.5 px lines, ╰ radius 6.
-  assert.deepEqual(SIDE_LINE, { w: 9, h: 17, mt: -4, mr: 4, stroke: 1.5, r: 6 });
+  // A slot: 9 wide, 4 px before the next, 1.5 px lines, ╰ radius 6; lines reach up across the 1 px gap between rows.
+  assert.deepEqual(SIDE_LINE, { w: 9, mr: 4, stroke: 1.5, r: 6, bridge: 1 });
   assert.equal(SIDE_KID_ICON, 14);
   assert.deepEqual(L.map((r) => r.gap), [0, 0, 0, 0, SIDE_GROUP_GAP, 0, 0, 0]);
   assert.ok(SIDE_GROUP_GAP >= 6 && SIDE_GROUP_GAP <= 8);
@@ -283,7 +287,7 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   // Sidebar pins orchestrator first, shows ORCH badge + agy subtitle, indents worker with ↳, and keeps Resources button.
   const sideEl = new SideView(fakeCx()).render(fakeCx());
   const tabsBox = byId(sideEl, "side-tabs");
-  const tabIds = tabsBox.kids.slice(1).map((k) => k._a.id);
+  const tabIds = tabsBox.kids.map((k) => k._a.id);
   assert.deepEqual(tabIds, ["side-tab-tb-orch", "side-tab-tb-work"]);
   assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*ORCH.*agy/);
   assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
@@ -292,12 +296,13 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   const tree = byId(sideEl, "side-tab-tb-work-tree");
   assert.equal(textOf(tree), "", "a line, not a ↳ glyph");
   assert.deepEqual(tree.kids.map((k) => k._a.id ?? k._a.w), ["side-tab-tb-work-line-0", SIDE_KID_ICON], "inline: the slot, then the mark");
-  const bend = byId(sideEl, "side-tab-tb-work-line-0");
+  const slot = byId(sideEl, "side-tab-tb-work-line-0");
+  assert.deepEqual([slot._a.w, slot._a.h, slot._a.mr, slot._a.border_l], [9, 26, 4, undefined], "a slot as tall as the row, in its flex flow, drawing nothing itself");
+  const bend = byId(sideEl, "side-tab-tb-work-bend-0");
   assert.deepEqual([bend._a.border_l, bend._a.border_b, bend._a.rounded_bl, bend._a.border_color, bend._a.bg], [1.5, 1.5, 6, "#border", undefined],
-    "one element, left + bottom border, rounded bottom-left: stock's ╰, not two bars");
-  assert.deepEqual([bend._a.mt, bend._a.w, bend._a.h, bend._a.mr, bend._a.absolute, bend._a.left], [-4, 9, 17, 4, undefined, undefined],
-    "in the row's flex flow, from 4 px above the row down to its middle");
-  assert.ok("self_start" in bend._a);
+    "the last child: one left + bottom border, rounded bottom-left (╰)");
+  assert.deepEqual([bend._a.top, bend._a.h, bend._a.left, "absolute" in bend._a], [-1, 14, 0, true], "from across the 1 px row gap down to the mark's middle");
+  assert.equal(byId(sideEl, "side-tab-tb-work-rail-0"), null, "the last child has no rail running on");
   assert.deepEqual(slots(sideEl, "side-tab-tb-work"), ["╰"]);
   assert.deepEqual(treeBits(byId(sideEl, "side-tab-tb-orch")), [], "the parent row draws no line: nothing pierces its pill");
   assert.equal(byId(sideEl, "side-orch-tb-orch")._a.rounded, 8, "the ORCH badge is a pill");
@@ -354,15 +359,19 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   const render = () => new SideView(fakeCx()).render(fakeCx());
   let el = render();
   const order = ["side-tab-tb-orch", "side-agent-t-kid", "side-tab-tb-w2", "side-tab-tb-g", "side-tab-tb-a"];
-  assert.deepEqual(byId(el, "side-tabs").kids.slice(1).map((k) => k._a.id), order);
+  assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), [...order.slice(0, 4), "side-sessions", order[4]], "ORCH squad first, then Sessions");
   assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [10, 20, 20, 20, 10]);
   assert.deepEqual(order.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 30], "workers step down to 26px");
   assert.deepEqual(order.map((id) => byId(el, id)._a.text_size), [13, 12, 12, 12, 13]);
-  assert.deepEqual(order.map((id) => slots(el, id)), [[], ["╰"], ["╰"], ["", "╰"], []]);
+  assert.deepEqual(order.map((id) => slots(el, id)), [[], ["├"], ["╰"], ["", "╰"], []]);
+  // ├: a rail down the whole row and across the gap into the next (no floating ╰ with a gap under it), plus its bend.
+  const rail = byId(el, "side-agent-t-kid-rail-0");
+  assert.deepEqual([rail._a.top, rail._a.bottom, rail._a.border_l, "absolute" in rail._a], [-1, 0, 1.5, true]);
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-orch")), [], "the ORCH parent row draws no line");
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-a")), [], "a lone top row draws no line");
-  assert.deepEqual(treeBits(byId(el, "side-tab-tb-w2")), ["side-tab-tb-w2-tree", "side-tab-tb-w2-line-0"], "a parent kid: its own ╰ only, no stub down");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 7, 0], "a gap after the ORCH squad, before the next top tab");
+  assert.deepEqual(treeBits(byId(el, "side-tab-tb-w2")), ["side-tab-tb-w2-tree", "side-tab-tb-w2-line-0", "side-tab-tb-w2-bend-0"], "a parent kid: its own ╰ only, no stub down");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 0, 0], "the last squad's last row ends the squads");
+  assert.equal(byId(el, "side-sessions")._a.mt, 8, "a gap after the ORCH squads, before the Sessions header");
   assert.equal(byId(el, "side-agent-t-kid")._a.text_color, "#dim", "an unselected worker is softer");
   assert.equal(byId(el, "side-tab-tb-a")._a.text_color, "#muted");
   assert.match(textOf(byId(el, "side-tab-tb-orch")), /^ORCH agy/, "a nameless orchestrator is titled ORCH");

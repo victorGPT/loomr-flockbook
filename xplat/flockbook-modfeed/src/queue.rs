@@ -705,8 +705,14 @@ pub fn box_holds(kind: &str, screen: &str, text: &str) -> bool {
     if shown.contains("[Pastedtext") {
         return true;
     }
-    let head: String = text.lines().map(bare).find(|l| !l.is_empty()).unwrap_or_default().chars().take(24).collect();
-    !head.is_empty() && shown.contains(&head)
+    // The first or the last non-empty line of the text (a tall paste may have scrolled its head out of the box).
+    let first: String = text.lines().map(bare).find(|l| !l.is_empty()).unwrap_or_default().chars().take(24).collect();
+    let last: String = {
+        let l = text.lines().map(bare).filter(|l| !l.is_empty()).last().unwrap_or_default();
+        let n = l.chars().count();
+        l.chars().skip(n.saturating_sub(24)).collect()
+    };
+    [first, last].iter().any(|s| !s.is_empty() && shown.contains(s.as_str()))
 }
 
 /// Claude Code's box when it is one row starting with "/" (with prompt suggestions on, `box_has_text` counts it as
