@@ -5,7 +5,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { linkedKids, treeRows, descendantCounts, foldTree, foldMark, sideLayout, railX, SIDE_GROUP_GAP } from "../mods/loomr/pure.js";
+import { linkedKids, treeRows, descendantCounts, foldTree, foldMark, sideLayout, SIDE_GROUP_GAP, SIDE_KID_PL } from "../mods/loomr/pure.js";
 import { sideRows, KEY_FOLDED, toggleFold } from "../mods/loomr/loomr.js";
 import { SideView } from "../mods/loomr/side.js";
 import { KEY_AGENT } from "../mods/loomr/state.js";
@@ -13,6 +13,18 @@ import { KEY_AGENT } from "../mods/loomr/state.js";
 const AGY = { key: "antigravity", name: "Antigravity" }, CC = { key: "claude", name: "Claude Code" };
 const tb = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: "idle", panes: 1, settled: false, ...extra });
 const render = () => new SideView(fakeCx()).render(fakeCx());
+const slots = (el, id) => (byId(el, `${id}-tree`)?.kids ?? []).filter((k) => /-line-\d+$/.test(k._a.id ?? ""))
+  .map((k) => (k._a.border_b != null ? "╰" : k._a.border_l != null ? "│" : ""));
+const treeBits = (row) => {
+  const out = [];
+  const walk = (e) => {
+    if (!e || typeof e !== "object") return;
+    if (e !== row && (/-(line|rail|elbow|branch|tree)/.test(e._a?.id ?? "") || e._a?.border_l != null || e._a?.border_b != null)) out.push(e._a?.id ?? e.tag);
+    (e.kids ?? []).forEach(walk);
+  };
+  walk(row);
+  return out;
+};
 const rowIds = (el) => byId(el, "side-tabs").kids.slice(1).map((k) => k._a.id);
 
 beforeEach(() => reset());
@@ -84,7 +96,7 @@ test("sideRows: workers in sibling-worktree spaces hang under their ORCH, multi-
   const el = render();
   const ids = ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh"];
   assert.deepEqual(rowIds(el), ids);
-  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [10, 32, 32, 54, 54]);
+  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [10, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL]);
   assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 26]);
   // Names, never raw addresses: the HC name, else the worktree folder.
   assert.match(textOf(byId(el, "side-agent-t-x1")), /loomr-xxx-worker/);
@@ -92,12 +104,15 @@ test("sideRows: workers in sibling-worktree spaces hang under their ORCH, multi-
   assert.match(textOf(byId(el, "side-agent-t-sh")), /build-watch/);
   for (const id of ids.slice(2)) assert.doesNotMatch(textOf(byId(el, id)), /\bt-(x1|x2|sh)\b/);
   // Status marks: the agent's own status (spinner while working, check when done), a ring for a plain terminal.
-  const mark = (id) => byId(el, id).kids.find((k) => k._a.w === 22).kids[0];
+  const mark = (id) => byId(el, `${id}-tree`).kids.at(-1).kids[0];
   assert.equal(mark("side-agent-t-x1").tag, "svg"); assert.match(mark("side-agent-t-x1")._a.path, /spinner/);
   assert.match(mark("side-agent-t-x2")._a.path, /check/);
   assert.equal(mark("side-agent-t-sh").tag, "div");
   assert.equal(byId(el, "side-agent-t-x1")._a.bg, undefined, "an ext row is never the selected one");
-  assert.ok(byId(el, "side-agent-t-x2-elbow"), "rails reach the grandchild");
+  // Stock tree lines: t-x1 is naw/1's last child, so its kids' first slot is empty ("").
+  assert.deepEqual(ids.map((id) => slots(el, id)), [[], ["╰"], ["╰"], ["", "╰"], ["", "╰"]]);
+  for (const id of ["side-tab-naw/1"]) assert.deepEqual(treeBits(byId(el, id)), [], "a parent row draws no line");
+  assert.deepEqual(treeBits(byId(el, "side-agent-t-x1")).filter((b) => /-line-/.test(b)), ["side-agent-t-x1-line-0"], "a parent kid: only its own ╰, no stub down");
 });
 
 test("clicks on cross-directory rows: an agent opens in its own space and tab; a plain terminal opens its terminal window", () => {
@@ -135,15 +150,15 @@ test("descendantCounts, foldTree and foldMark: totals per row, collapse hides th
   const shut = foldTree(rows, new Set(["o"]));
   assert.deepEqual([shut[0].count, shut[0].collapsed], [5, true], "the count stays the whole subtree's");
   assert.deepEqual([foldMark(5), foldMark(5, true)], ["▾ 5", "▸ 5"]);
-  // Rail geometry on the shown rows: a collapsed parent starts no rail and its squad gap goes with its kids.
+  // Tree lines on the shown rows: a collapsed parent's kids and squad gap go; a parent row never draws a line.
   const L = sideLayout(foldTree(rows, new Set(["o"])));
-  assert.deepEqual(L[0].segs, []);
+  assert.deepEqual(L.map((r) => r.lines), [[], [], ["└"]]);
   assert.deepEqual(L.map((r) => r.gap), [0, 0, 0]);
   const Lb = sideLayout(foldTree(rows, new Set(["b"])));
-  assert.deepEqual(Lb[2].segs, [{ x: railX(0), top: 0, bottom: 26 }], "folded b: the ORCH rail goes by, b starts none");
+  assert.deepEqual(Lb.map((r) => r.lines), [[], ["├"], ["├"], ["└"], [], ["└"]], "folded b: a plain ├, nothing hangs under it");
   assert.deepEqual(Lb.map((r) => r.gap), [0, 0, 0, SIDE_GROUP_GAP, 0, 0]);
   const Lo = sideLayout(open);
-  assert.deepEqual(Lo[2].segs, [{ x: railX(0), top: 0, bottom: 26 }, { x: railX(1), top: 20, bottom: 26 }]);
+  assert.deepEqual(Lo.map((r) => r.lines), [[], ["├"], ["├"], ["│", "├"], ["│", "└"], ["└"], [], ["└"]]);
 });
 
 test("sidebar fold toggle: ▾ N on rows with workers, click collapses without switching tabs, ▸ N, click again expands", () => {
@@ -167,16 +182,17 @@ test("sidebar fold toggle: ▾ N on rows with workers, click collapses without s
   assert.equal(textOf(byId(el, "side-tab-naw/1-fold")), "▾ 4");
   // The toggle's mouse-down stops there too (the row's own press does not fire).
   assert.ok(byId(el, "side-agent-t-x1-fold")._h.on_mouse_down);
-  // Collapse the ORCH: only its row is left; its rail is gone.
+  // Collapse the ORCH: only its row is left; its kids' lines are gone.
   byId(el, "side-tab-naw/1-fold")._h.on_click({}, cx);
   el = render();
   assert.deepEqual(rowIds(el), ["side-tab-naw/1"]);
   assert.equal(textOf(byId(el, "side-tab-naw/1-fold")), "▸ 4");
-  assert.equal(byId(el, "side-tab-naw/1-rail-0"), null);
-  // Expand both again: the tree is back with its rails.
+  assert.equal(byId(el, "side-tab-naw/2-line-0"), null);
+  assert.deepEqual(treeBits(byId(el, "side-tab-naw/1")), []);
+  // Expand both again: the tree is back with its lines.
   toggleFold("t-orch"); toggleFold("t-x1");
   el = render();
   assert.deepEqual(rowIds(el).length, 5);
-  assert.ok(byId(el, "side-tab-naw/1-rail-0"));
+  assert.ok(byId(el, "side-tab-naw/2-line-0"));
   assert.deepEqual(fake.shared[KEY_FOLDED], []);
 });

@@ -7,7 +7,7 @@ import { statusMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems } from "./menu.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { setting } from "./config.js";
-import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, linkedKids, foldTree, foldMark, mergeQuoteText, ORCH } from "./pure.js";
+import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, linkedKids, foldTree, foldMark, mergeQuoteText, ORCH, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON } from "./pure.js";
 
 export const SIDE_HEAD_H = 56;
 const KEY_GUARDED = "loomr.guarded";
@@ -98,12 +98,15 @@ export function sideTabs(t, floating = false) {
   const split = new Set(all.filter((r) => !r.lead && !r.ext).map((r) => r.tab.id));
   const kidOn = Boolean(cur) && all.some((r) => !r.lead && !r.ext && r.agent.address === cur.address);
   const rows = foldTree(all, folded()), layout = sideLayout(rows);
-  // The tree's lines: 1px in the border colour, bridging the 1px gap above the row so a rail reads as one line.
-  // A child's elbow is one box with a left and a bottom border and a rounded bottom-left corner (╰): no hard 90°.
-  const rails = (id, { segs, elbow: e }) => div().id(`${id}-branch`).absolute().top(0).left(0).size_full()
-    .children(segs.map((s, k) => div().id(`${id}-rail-${k}`).absolute().left(s.x).w(1).top(s.top ? s.top : -1).h(s.bottom - s.top + (s.top ? 0 : 1)).bg(t.border)))
-    .when(Boolean(e), (el) => el.child(div().id(`${id}-elbow`).absolute().left(e.x).top(-1).w(e.w).h(e.y + 2)
-      .border_l(1).border_b(1).rounded_bl(e.r).border_color(t.border)));
+  // A child's tree prefix, inline before its mark as in stock Herdr agents/main.js: one slot per level, each a
+  // single element (a left border, plus a bottom border and a rounded corner for ├ / └). A top row draws none.
+  const slot = (id, l, k) => div().id(`${id}-line-${k}`).self_start().mt(SIDE_LINE.mt).w(SIDE_LINE.w).h(SIDE_LINE.h).mr(SIDE_LINE.mr).flex_none()
+    .when(Boolean(l), (el) => el.border_l(SIDE_LINE.stroke).border_color(t.border))
+    .when(l === "└" || l === "├", (el) => el.border_b(SIDE_LINE.stroke).rounded_bl(SIDE_LINE.r));
+  const markCol = (id, g, mark) => g.kid
+    ? h_flex().id(`${id}-tree`).h_full().flex_none().items_center().children(g.lines.map((l, k) => slot(id, l, k)))
+      .child(h_flex().w(SIDE_KID_ICON).flex_none().justify_center().child(mark))
+    : h_flex().w(SIDE_ICON).flex_none().justify_center().child(mark);
   const row = (r, i) => {
     const { tab, agent: a, lead, ext } = r;
     const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
@@ -126,8 +129,7 @@ export function sideTabs(t, floating = false) {
       .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(open)
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(menu(), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
-      .when(g.segs.length > 0 || Boolean(g.elbow), (el) => el.child(rails(id, g)))
-      .child(h_flex().w(22).flex_none().justify_center().child(statusMark(lead ? tab.status : a?.status ?? r.term?.status ?? null, t)))
+      .child(markCol(id, g, statusMark(lead ? tab.status : a?.status ?? r.term?.status ?? null, t)))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === ORCH ? t.accent : t.foreground)).child(label))
         .when(orch && label !== ORCH, (el) => el.child(div().id(`side-orch-${tab.id}`).flex_none().h(16).px(6).flex().items_center().rounded(8).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child(ORCH)))

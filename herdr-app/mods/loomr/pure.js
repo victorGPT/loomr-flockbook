@@ -109,34 +109,33 @@ export function treeRows(nodes) {
   return out;
 }
 
-// The sidebar tree's geometry, Flockbook paper: 1px lines, no cards. A top row (an ORCH or a tab on its own) keeps
-// SIDE_ROW.top; a row under a parent steps down to SIDE_ROW.kid and SIDE_STEP further right per depth.
+// The sidebar tree's geometry, stock Herdr `agents/main.js` tree lines: a top row (an ORCH or a tab on its own)
+// keeps SIDE_ROW.top and draws no line at all; a row under a parent steps down to SIDE_ROW.kid and starts at
+// SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark.
 export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
-export const SIDE_PL = 10, SIDE_STEP = 22, SIDE_ICON = 22, SIDE_TICK = 9, SIDE_ELBOW_R = 6, SIDE_GROUP_GAP = 7;
-const ICON_R = 7;   // half the status mark (13 px) and a hair: the rail under a parent starts below its mark
-// The x of the status-mark axis of a row at depth `level` (the mark is centred in its SIDE_ICON column).
-export const railX = (level) => SIDE_PL + level * SIDE_STEP + SIDE_ICON / 2;
-// For each row of `treeRows` (in order): its height, font size and left padding; `segs`, the vertical rail pieces
-// to draw in it ({ x, top, bottom }, px from the row's left and top); `elbow`, the rounded bend from the parent's
-// rail (from the row's top) to the row's middle and on towards its mark ({ x, y, w, r }: rail x, the bend's bottom,
-// its width and corner radius); and `gap`, the space after the last row of a squad before the next top row.
-// A rail at level k runs down the axis of the row at depth k and goes on while rows under it follow; the last
-// child has no rail of its own, its elbow alone (╰), a parent's starts under its own mark.
+export const SIDE_PL = 10, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
+// A line slot, as stock draws it: 9 x 17 from 4 px above the row, 4 px before the next; a 1.5 px left border,
+// and for the row's own slot a bottom border with a rounded bottom-left corner (╰).
+export const SIDE_LINE = { w: 9, h: 17, mt: -4, mr: 4, stroke: 1.5, r: 6 };
+// The first slot's line sits on the axis of a top row's status mark (centred in its SIDE_ICON column).
+export const SIDE_KID_PL = SIDE_PL + SIDE_ICON / 2 - 1;
+// For each row of `treeRows` (in order): its height, font size and left padding; `lines`, stock's tree prefix
+// ("├" a child with a later sibling, "└" the last child, "│" an ancestor level that goes on, "" one that ended;
+// [] for a top row); and `gap`, the space after the last row of a squad before the next top row.
 export function sideLayout(rows) {
   const depth = (r) => r?.depth ?? 0;
   return rows.map((r, i) => {
     const d = depth(r), kid = d > 0, { h, font } = kid ? SIDE_ROW.kid : SIDE_ROW.top;
-    // Whether a row at depth k + 1 comes later, before any row at depth k or less: the level-k rail goes on.
+    // Whether a row at depth k + 1 comes later, before any row at depth k or less: that level goes on.
     const goesOn = (k) => {
       for (let j = i + 1; j < rows.length; j++) { const e = depth(rows[j]); if (e <= k) return false; if (e === k + 1) return true; }
       return false;
     };
-    const segs = [];
-    for (let k = 0; k < d - 1; k++) if (goesOn(k)) segs.push({ x: railX(k), top: 0, bottom: h });
-    if (kid && goesOn(d - 1)) segs.push({ x: railX(d - 1), top: 0, bottom: h });
-    if (i + 1 < rows.length && depth(rows[i + 1]) > d) segs.push({ x: railX(d), top: h / 2 + ICON_R, bottom: h });
+    const lines = [];
+    for (let k = 0; k < d - 1; k++) lines.push(goesOn(k) ? "│" : "");
+    if (kid) lines.push(goesOn(d - 1) ? "├" : "└");
     const gap = kid && i + 1 < rows.length && depth(rows[i + 1]) === 0 ? SIDE_GROUP_GAP : 0;
-    return { h, font, pl: SIDE_PL + d * SIDE_STEP, kid, segs, elbow: kid ? { x: railX(d - 1), y: h / 2, w: SIDE_TICK, r: SIDE_ELBOW_R } : null, gap };
+    return { h, font, pl: kid ? SIDE_KID_PL : SIDE_PL, kid, lines, gap };
   });
 }
 
