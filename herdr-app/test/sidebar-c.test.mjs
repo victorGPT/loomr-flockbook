@@ -97,7 +97,7 @@ test("sideRows: workers in sibling-worktree spaces hang under their ORCH, multi-
   assert.match(mark("side-agent-t-x2")._a.path, /check/);
   assert.equal(mark("side-agent-t-sh").tag, "div");
   assert.equal(byId(el, "side-agent-t-x1")._a.bg, undefined, "an ext row is never the selected one");
-  assert.ok(byId(el, "side-agent-t-x2-tick"), "rails reach the grandchild");
+  assert.ok(byId(el, "side-agent-t-x2-elbow"), "rails reach the grandchild");
 });
 
 test("clicks on cross-directory rows: an agent opens in its own space and tab; a plain terminal opens its terminal window", () => {

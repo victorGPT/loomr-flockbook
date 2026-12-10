@@ -92,13 +92,16 @@ test("no tabs: a plain note, and + stays", () => {
   assert.ok(byId(el, "side-tab-new"));
 });
 
-test("only the shown tab has a close button by default; it closes that tab without selecting it", () => {
+test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its right-click menu", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
-  assert.equal(byId(el, "side-close-tb-t2"), null);
-  let stopped = false;
-  byId(el, "side-close-tb-t1")._h.on_click({}, { ...fakeCx(), stop_propagation() { stopped = true; } });
-  assert.deepEqual(log.run, [["tab.close", { id: "tb-t1" }]]);
-  assert.ok(stopped);
+  for (const id of ["tb-t1", "tb-t2", "tb-t3", "tb-sh"]) {
+    assert.equal(byId(el, `side-close-${id}`), null);
+    assert.equal(byId(el, `side-tab-${id}`)._h.on_hover, undefined, "no hover state to re-render for");
+    assert.doesNotMatch(textOf(byId(el, `side-tab-${id}`)), /×/);
+  }
+  byId(el, "side-tab-tb-t1")._h.on_mouse_down_right({}, { stop_propagation() {} });
+  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
+  assert.deepEqual(log.run, [], "the right-click alone closes nothing");
 });
 
 test("the chat shows an agent of the shown tab, none for a shell tab", () => {
