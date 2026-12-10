@@ -10,7 +10,7 @@ import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom, newerFrom, applyNewer, closeWindow, liveRows } from "./feedstate.js";
 import { FindBar } from "./findbar.js";
-import { GUTTER, columnWidth, rowHeight, textY, pictureBox } from "./estimate.js";
+import { GUTTER, columnWidth, rowHeight, roughHeight, textY, pictureBox } from "./estimate.js";
 import { PictureLoader, showsPictures, stripLayout, stripHit, drawable } from "./pictures.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth, bubbleTextWidth, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT,
   CALL_H, SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, PIC_W, PIC_MAX } from "./metrics.js";
@@ -36,6 +36,10 @@ const AUTO_OLDER = 5, FILL_PX = 400;
 const JUMP_WAIT_MS = 15000;   // Show in chat: a click this recent is for a chat made after it; the chat waits this long for its log
 const FIND_KEY_MS = 80;   // how often the find keys (⌘F, ⌘G) are looked for
 const JUMP_PAGES = 32;   // Show in chat reads back at most this many 2 MB pages (Resources reads 64 MB)
+// A render counts row heights (estimate.js) for at most this long, the newest rows first; the rest get a quick tall
+// guess (roughHeight) and the next frames count them. A long chat counted whole at once (opened, resized, a new
+// text size) took longer than QuickJS lets a render run: "interrupted at proseLines".
+const HEIGHT_MS = 40;
 
 // A chat chip: a tool chip, a note from another agent, a running call. The caller adds what it shows.
 function chip(t) {
@@ -89,6 +93,11 @@ export class ChatView {
     this.follow = true;          // keep the newest row on screen
     this.open = new Set();       // tool rows that show their calls
     this.heights = new WeakMap(); // row → { w, open, k, zoom, h }
+    this.heightMs = HEIGHT_MS;    // a render's time for counting heights (items)
+    this.heightsBy = 0;           // while items counts: when its time is up (Date.now())
+    this.rough = 0;               // rows the last items guessed roughly: the next frame counts them
+    this.counted = 0;             // rows items counted
+    this.settling = false;        // a frame is asked for to count them
     this.split = null;            // { id, cut }: a row drawn as two list items, cut `cut` px from its top (reveal)
     this.busy = false;
     this.lastPoll = 0;
@@ -164,10 +173,13 @@ export class ChatView {
 
   // The list's items: a row each, but the split row (reveal) as two, its first part `cut` px tall and the rest.
   // Their heights add up to the row's, so no other row moves when a row is split or joined again.
+  // Heights are counted newest first, so the rows on screen at the end are counted before time is up.
   items(rows) {
-    const s = this.split, out = [];
-    for (const row of rows) {
-      const h = this.height(row);
+    const s = this.split, out = [], hs = new Array(rows.length);
+    this.heightsBy = Date.now() + this.heightMs; this.rough = 0; this.counted = 0;
+    try { for (let i = rows.length - 1; i >= 0; i--) hs[i] = this.height(rows[i]); } finally { this.heightsBy = 0; }
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i], h = hs[i];
       if (s && row.id === s.id && s.cut > 0 && s.cut < h) {
         out.push({ row, key: row.id, h: s.cut, top: 0 }, { row, key: row.id + PART2, h: h - s.cut, top: s.cut });
       } else out.push({ row, key: row.id, h, top: 0 });
@@ -365,6 +377,9 @@ export class ChatView {
     const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
     const c = this.heights.get(row);
     if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.h;
+    // Past the render's time (items): a quick guess, not kept; one row is always counted.
+    if (this.heightsBy && this.counted > 0 && Date.now() >= this.heightsBy) { this.rough++; return roughHeight(row, w, open, k, zoom, c); }
+    this.counted++;
     const h = rowHeight(row, w, open, k, zoom);
     this.heights.set(row, { w, open, k, zoom, h });
     return h;
@@ -632,6 +647,11 @@ export class ChatView {
     else if (!f.loaded) main = this.center(t, "Loading…");
     else if (!f.rows.length) main = this.center(t, f.path ? "No messages yet." : "Flockbook has not found this agent's log yet. A new agent writes one after its first message.");
     else main = this.list(t, f);
+    // Rows guessed roughly (items): the next frame counts more of them, and keeps the newest on screen.
+    if (this.rough && !this.settling) {
+      this.settling = true;
+      cx.timer.after(16, (cx2) => { this.settling = false; if (this.follow) this.toNewest(); cx2.notify(); });
+    }
     const stop = (_e, cx) => cx.stop_propagation();
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
       .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })

@@ -616,3 +616,30 @@ test("pictures: a click hits the right one after scrolling, in a tool group fold
   assert.equal(views()[1].props.i, 0);
   assert.equal(v.open.has("t3"), true);
 });
+
+
+test("a long chat is counted over a few renders, newest rows first; the rest wait with a tall guess and a frame is asked for", async () => {
+  const many = Array.from({ length: 60 }, (_v, i) => i % 2
+    ? asst("a" + i, "目前還有兩個問題，使用者在地圖外面放開手指時。".repeat(1 + (i % 5)))
+    : user("u" + i, "Run `bun test` and check it before the release. ".repeat(1 + (i % 4))));
+  fake.exec = () => jl(header, logLine("c1"), { type: "splice", at: 0, count: many.length }, ...many, end);
+  const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
+  v.heightMs = 0;  // the render's time is up at once: one row is counted, the newest
+  v.render(cx);
+  const rows = v.shownRows(), exact = rows.map((r) => rowHeight(r, v.colWidth()));
+  const first = lastList._args.sizes;
+  assert.equal(first.at(-1), exact.at(-1), "the newest row is counted");
+  assert.equal(v.rough, rows.length - 1, "the others are guessed");
+  first.forEach((h, i) => assert.ok(h >= exact[i], `row ${i}: guessed ${h} under ${exact[i]}`));
+  assert.ok(v.settling, "a frame is asked for");
+  // The next frame (the timers a render left: this one, and the rows' fade-ins), with time to count them all.
+  v.heightMs = 1e9;
+  const frames = cx.timers.filter((t) => t.once); cx.timers.length = 0;
+  const notified = cx.notified;
+  for (const t of frames) t.f(cx);
+  assert.ok(!v.settling && cx.notified > notified);
+  v.render(cx);
+  assert.deepEqual(lastList._args.sizes, exact);
+  assert.equal(v.rough, 0);
+  assert.ok(!v.settling, "nothing left to count: no frame asked for");
+});

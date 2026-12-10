@@ -4,7 +4,8 @@
 // a full-width character 16 px wide, inline code Menlo 8.4 px a character plus 4 px padding each side.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { markdownHeight, rowHeight, lineHeight } from "../mods/loomr/estimate.js";
+import { markdownHeight, rowHeight, lineHeight, proseLines, cellLines, wrapLines, countProseLines, countMarkdownHeight,
+  LONG_TEXT, HUGE_TEXT, clearHeights, work, resetWork } from "../mods/loomr/estimate.js";
 
 const W = 748;
 const LINE = 26, GAP = 10, ITEM_GAP = 4;
@@ -197,4 +198,182 @@ test("a narrow table column with long inline code is guessed at least as drawn (
   const guess = markdownHeight(narrowFirst, 760);
   assert.ok(guess >= drawn, `${guess} < ${drawn}`);
   assert.ok(guess - drawn < 22, `${guess} is a line or more over ${drawn}`);
+});
+
+// ---- Speed: a long chat or a pasted log must not stop the render (QuickJS: "interrupted at proseLines"). ----
+
+// The counting as it was before it was made fast (a regular expression's units, each measured on its own): the
+// fast scan must give the same lines for every text under LONG_TEXT.
+const REF_HELV = [278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015,
+  667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
+  278, 278, 278, 469, 556, 333,
+  556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500,
+  334, 260, 334, 584];
+const refWide = (c) => c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+  (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6));
+const refLatin = (u, fs) => { let w = 0; for (const ch of u) { const c = ch.codePointAt(0); w += c >= 33 && c <= 126 ? REF_HELV[c - 33] : 600; } return w * 1.06 * fs / 1000; };
+const REF_NO_START = new Set("，。、；：？！）」』】〉》〕｝％…—～·"), REF_NO_END = new Set("（「『【〈《〔｛");
+function refProseLines(text, width, fs = 16, k = 1) {
+  width = Math.max(fs, width);
+  const units = String(text).match(/`[^`]+`|\/?[A-Za-z0-9_\-+.:@#%&=?!'"$<>~^*()[\]{}]+|\s+|./gsu) ?? [];
+  const size = (u) => u[0] === "`" && u.length > 1 ? (u.length - 2) * 14 * 0.6 * k + 8
+    : /^\s+$/.test(u) ? fs * 0.3 * u.length : refWide(u.codePointAt(0)) ? fs : refLatin(u, fs);
+  let n = 1, w = 0;
+  for (let i = 0; i < units.length; i++) {
+    let u = units[i], uw = size(u);
+    while (REF_NO_END.has(u) && i + 1 < units.length && !/^\s+$/.test(units[i + 1])) { u = units[++i]; uw += size(u); }
+    while (i + 1 < units.length && REF_NO_START.has(units[i + 1])) { uw += fs; i++; }
+    if (w > 0 && w + uw > width) { if (/^\s+$/.test(u)) { n++; w = 0; continue; } n++; w = 0; }
+    while (uw > width) { n++; uw -= width; }
+    w += uw;
+  }
+  return n;
+}
+function refCellLines(text, width, fs = 13.5, k = 1) {
+  const gs = []; let code = false;
+  for (const ch of String(text).replace(/\*\*/g, "")) {
+    if (ch === "`") { code = !code; gs.push({ ch: "", w: 5 }); continue; }
+    const wide = refWide(ch.codePointAt(0));
+    gs.push({ ch, wide, w: code ? 7.1 * k : wide ? fs : ch === " " ? fs * 0.3 : refLatin(ch, fs) });
+  }
+  let n = 1, x = 0, candX = -1;
+  for (let i = 0; i < gs.length; i++) {
+    const g = gs[i], prev = gs[i - 1];
+    if (x > 0 && (prev.ch === " " || prev.ch === "-" || prev.wide || g.wide)) candX = x;
+    if (x > 0 && x + g.w > width) { n++; x = candX > 0 ? x - candX : 0; candX = -1; }
+    x += g.w;
+  }
+  return n;
+}
+
+// Seeded random text from the pieces that change a count: words, a slash, code spans, spaces of every kind,
+// full-width text and punctuation that may not start or end a line, pairs and lone halves, markup.
+const PIECES = ["a", "Z", "9", "_", "-", "+", ".", ":", "@", "#", "%", "&", "=", "?", "!", "'", '"', "$", "<", ">", "~", "^", "*", "(", ")",
+  "[", "]", "{", "}", ",", "/", ";", "\\", "|", "`", " ", "  ", "\t", "\n", " ", "　", " ", "﻿", "\u2028", "中", "測", "。",
+  "，", "、", "；", "：", "？", "！", "）", "」", "』", "】", "〉", "》", "〕", "｝", "％", "…", "—", "～", "·", "（", "「", "『", "【", "〈",
+  "《", "〔", "｛", "é", "–", "😀", "\ud800", "\udc00", "word", "HC_SESSION/HC_SOCKET", "`code`", "**", "\u0000", "\u007f", "한", "ｱ", "！", "/x"];
+const seeded = (seed) => () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+
+test("the fast scan counts the lines the regular-expression units counted, text for text", () => {
+  const rnd = seeded(42);
+  for (let t = 0; t < 4000; t++) {
+    let s = ""; const len = 1 + Math.floor(rnd() * (t % 40 === 0 ? 1500 : 60));
+    for (let i = 0; i < len; i++) s += PIECES[Math.floor(rnd() * PIECES.length)];
+    const w = [30, 100, 300, 564, 748][t % 5], fs = [16, 14, 20, 13.5][t % 4], k = [1, 0.875, 1.25][t % 3];
+    assert.equal(proseLines(s, w, fs, k), refProseLines(s, w, fs, k), JSON.stringify({ s, w, fs, k }));
+    assert.equal(cellLines(s, w, fs, k), refCellLines(s, w, fs, k), JSON.stringify({ s, w, fs, k, cell: true }));
+  }
+});
+
+// Long texts of different make: one script, mixed, a dense part between Latin, code spans, a word with no break.
+const LONG = {
+  cjk: "使用者在地圖外面放開手指時，程式可能收不到結束事件。".repeat(400),
+  latin: "The helper reads the log on that machine and sends the lines back as they are. ".repeat(200),
+  log: "2026-12-10 INFO 處理 path=/api/v1 status=200 ".repeat(2500),
+  halves: "測".repeat(6000) + " word".repeat(1200),
+  island: "word ".repeat(3000) + "測".repeat(700) + " word".repeat(3000),
+  code: "run `npm install --save-dev typescript` then ".repeat(300),
+  blob: Array.from({ length: 20000 }, (_v, i) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(i * 37) % 64]).join(""),
+};
+
+test("a paragraph over LONG_TEXT is counted on samples: never under the full count, at most 12% over", () => {
+  for (const [name, text] of Object.entries(LONG)) {
+    assert.ok(text.length > LONG_TEXT, name);
+    for (const w of [300, 420, 564, 640, 748]) {
+      const full = countProseLines(text, w), guess = proseLines(text, w);
+      assert.ok(guess >= full, `${name} at ${w}: ${guess} < ${full}`);
+      assert.ok(guess <= full * 1.12, `${name} at ${w}: ${guess} is over ${full} by more than 12%`);
+    }
+  }
+  // A long code line, the same way.
+  const line = "x".repeat(9000) + "中".repeat(3000);
+  for (const w of [300, 718]) {
+    resetWork(); const guess = wrapLines(line, w, 13);
+    assert.ok(work() <= LONG_TEXT, "the samples read LONG_TEXT characters at most");
+    let full = 1, x = 0; for (const ch of line) { const cw = ch === "中" ? 13 : 13 * 0.58; if (x + cw > w) { full++; x = cw; } else x += cw; }
+    assert.ok(guess >= full && guess <= full * 1.12, `${guess} for ${full}`);
+  }
+});
+
+// 500 chat rows as a long session has them: CJK and English prose, inline code, lists, tables, code boxes, and a
+// pasted log of 20-100 KB every 12 rows or so, as prose (soft-broken lines join into one paragraph) or in a code box.
+function longChat(n = 500) {
+  const rnd = seeded(7), pick = (a) => a[Math.floor(rnd() * a.length)];
+  const cjk = ["使用者在地圖外面放開手指時，程式可能收不到結束事件。", "要用 `on_pointer_cancel_out` 這類事件補上，讓拖動一定會停下。",
+    "範圍：我建議先做上方的 card 列（說明裡有寫）。", "它熟 `grid.js`，也最能避開和設定畫面的衝突。"];
+  const en = ["The helper reads the log on that machine and sends the lines back as they are. ",
+    "Run `bun test` and check HC_SESSION/HC_SOCKET before the release. "];
+  const logLine = (i) => "2026-12-10T06:" + String(i % 60).padStart(2, "0") + ":12Z INFO worker[" + (i % 17) + "] request id=" +
+    (i * 2654435761 >>> 0).toString(16) + " path=/api/v1/items/" + i + " status=200 took=" + (i % 97) + "ms 處理完成";
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const kind = i % 25 === 7 ? "logp" : i % 25 === 19 ? "logc" : pick(["cjk", "en", "mix", "list", "code", "table"]);
+    let text;
+    if (kind === "cjk") text = Array.from({ length: 2 + Math.floor(rnd() * 6) }, () => pick(cjk).repeat(1 + Math.floor(rnd() * 3))).join("\n\n");
+    else if (kind === "en") text = Array.from({ length: 2 + Math.floor(rnd() * 5) }, () => pick(en).repeat(1 + Math.floor(rnd() * 4))).join("\n\n");
+    else if (kind === "mix") text = Array.from({ length: 4 }, () => pick(cjk) + pick(en) + pick(cjk)).join("\n");
+    else if (kind === "list") text = "目前還有兩個問題\n\n" + Array.from({ length: 6 }, () => "- " + pick(cjk) + pick(en)).join("\n");
+    else if (kind === "code") text = "改這裡：\n\n```js\n" + Array.from({ length: 30 }, (_v, j) => "const line_" + j + " = compute(" + j + ", \"值\");").join("\n") + "\n```\n\n" + pick(cjk);
+    else if (kind === "table") text = "| 欄 | 說明 |\n|---|---|\n" + Array.from({ length: 8 }, () => "| " + pick(["a", "`x`", "測試"]) + " | " + pick(cjk) + pick(en) + " |").join("\n");
+    else {
+      const lines = Array.from({ length: 200 + Math.floor(rnd() * 800) }, (_v, j) => logLine(i * 1000 + j));
+      text = kind === "logp" ? "貼一段日誌：\n\n" + lines.join("\n") : "```\n" + lines.join("\n") + "\n```";
+    }
+    rows.push({ id: "r" + i, k: i % 2 ? "assistant" : "user", text });
+  }
+  return rows;
+}
+
+test("a text over HUGE_TEXT is measured on slices: never under the full count, at most 12% over", () => {
+  const huge = longChat(100).filter((r) => r.text.length > HUGE_TEXT);
+  assert.ok(huge.length >= 6);
+  const mixed = Array.from({ length: 40 }, (_v, i) => i % 3 === 0 ? "```\n" + "x = 1 + 2 # 計算\n".repeat(80) + "```"
+    : i % 3 === 1 ? "目前還有兩個問題，使用者在地圖外面放開手指時。".repeat(30) + " The helper reads the log. ".repeat(10)
+      : "| a | b |\n|---|---|\n" + "| 測試 | value here |\n".repeat(20)).join("\n\n");
+  for (const text of [...huge.map((r) => r.text), mixed, "ok\n".repeat(20000)]) {
+    for (const w of [300, 564, 748]) {
+      const full = countMarkdownHeight(text, w), guess = markdownHeight(text, w);
+      assert.ok(guess >= full && guess <= full * 1.12, `${text.length} chars at ${w}: ${guess} for ${full}`);
+    }
+  }
+});
+
+test("500 long-chat rows: every row's work is bounded, and counted again (new row objects, same text) they cost nothing", () => {
+  const rows = longChat(), chars = rows.reduce((a, r) => a + r.text.length, 0);
+  assert.ok(chars > 2e6, "the chat holds megabytes of pasted logs");
+  clearHeights(); resetWork();
+  // Cold: each row reads at most HUGE_TEXT characters and a little over (a slice runs to its line's end).
+  let most = 0;
+  const t0 = performance.now();
+  for (const r of rows) { const w0 = work(); rowHeight(r, W); most = Math.max(most, work() - w0); }
+  const cold = performance.now() - t0, coldWork = work();
+  assert.ok(most <= HUGE_TEXT * 1.25, `a row read ${most} characters`);
+  assert.ok(coldWork < chars / 2, `${coldWork} characters read for ${chars}`);
+  // Hot: the feed sends rows again as new objects; their heights come from the cache, nothing is read.
+  resetWork();
+  const t1 = performance.now();
+  const again = rows.map((r) => rowHeight({ ...r }, W));
+  const hot = performance.now() - t1;
+  assert.equal(work(), 0, "nothing read again");
+  assert.deepEqual(again, rows.map((r) => rowHeight(r, W)));
+  // Time, as a guard: the work bound above is what holds in QuickJS (measured there: about 0.9 s for all 500
+  // rows cold, which chat.js spreads over frames, 40 ms a render; 6 ms for a 100 KB paragraph, 149 ms before).
+  assert.ok(cold < 400, `cold ${cold.toFixed(1)} ms`);
+  assert.ok(hot < 20, `hot ${hot.toFixed(2)} ms`);
+  console.log(`500 rows, ${(chars / 1e6).toFixed(2)} MB: cold ${cold.toFixed(1)} ms (${coldWork} characters read), hot ${hot.toFixed(3)} ms`);
+});
+
+test("a 100 KB pasted log as one paragraph: proseLines under 0.1 ms", () => {
+  const big = LONG.log;
+  assert.ok(big.length > 100000);
+  for (let i = 0; i < 50; i++) proseLines(big, W);
+  // The fastest of 5 runs of 40: another process on the machine slows one run, not all.
+  let each = Infinity;
+  for (let run = 0; run < 5; run++) {
+    const t0 = performance.now();
+    for (let i = 0; i < 40; i++) proseLines(big, W);
+    each = Math.min(each, (performance.now() - t0) / 40);
+  }
+  assert.ok(each < 0.1, `${each.toFixed(4)} ms`);
 });
