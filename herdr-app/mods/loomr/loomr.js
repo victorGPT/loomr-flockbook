@@ -1,13 +1,13 @@
 // Native Loomr integration: orchestrator detection, vertical sidebar tabs & tools, composer quote bridge, and local skills.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, setShared, terminals, agents, openOverlay, exec, checking } from "herdr";
-import { spaceTabs, tabAgents, showTab, showAgent, closeTab, openTerminal, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar } from "./state.js";
+import { shared, setShared, terminals, agents, spaces, openOverlay, exec, checking } from "herdr";
+import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, closeTab, openTerminal, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar } from "./state.js";
 import { statusMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems } from "./menu.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { setting } from "./config.js";
-import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, mergeQuoteText, ORCH } from "./pure.js";
+import { pureFor, orchestrators, guardedTerminals, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, linkedKids, foldTree, foldMark, mergeQuoteText, ORCH } from "./pure.js";
 
 export const SIDE_HEAD_H = 56;
 const KEY_GUARDED = "loomr.guarded";
@@ -23,12 +23,12 @@ function guarded() {
   return g?.ids ?? [];
 }
 
-let memo = { a: null, t: null, g: null, byAddr: new Map(), orch: new Set() };
+let memo = { a: null, t: null, g: null, byAddr: new Map(), agentBy: new Map(), orch: new Set() };
 function frame() {
   const a = agents() ?? [], t = terminals?.() ?? [], g = guarded();
   if (memo.a !== a || memo.t !== t || memo.g !== g) {
     const byAddr = new Map(t.map((k) => [bare(k.address), k]));
-    memo = { a, t, g, byAddr, orch: orchestrators(a, t, new Set(g)) };
+    memo = { a, t, g, byAddr, agentBy: new Map(a.map((x) => [bare(x.address), x])), orch: orchestrators(a, t, new Set(g)) };
   }
   return memo;
 }
@@ -58,7 +58,9 @@ export function sideTools(t) {
 }
 
 // The active space's tabs and agents as a parent → child tree (HC `parent`): one row per tab (its lead agent)
-// and one per other agent of a tab, so a worker in its parent's tab shows under it too.
+// and one per other agent of a tab, so a worker in its parent's tab shows under it too. Then every live terminal
+// whose parent chain leads to one of those rows but whose own tab is elsewhere (`ext`: a worker in a sibling
+// worktree's space, or a terminal with no tab), at any depth. A terminal in a settled tab of this space stays out.
 export function sideRows() {
   const nodes = [];
   for (const tab of spaceTabs()) {
@@ -66,27 +68,57 @@ export function sideRows() {
     nodes.push({ key: home, parent: parentOf(lead), orch: isOrch(lead), tab, agent: lead, lead: true });
     for (const a of list) if (a !== lead) nodes.push({ key: bare(a.address), parent: parentOf(a), home, tab, agent: a, lead: false });
   }
+  const { t, agentBy } = frame(), space = activeSpace();
+  const settled = new Set((space?.tabs ?? []).filter((x) => x.settled).map((x) => x.id));
+  const terms = t.filter((k) => { const a = agentBy.get(bare(k.address)); return !(a && a.space === space?.id && settled.has(a.tab)); });
+  for (const { key, parent, term } of linkedKids(nodes.map((n) => n.key), terms)) {
+    const a = agentBy.get(key) ?? null;
+    nodes.push({ key, parent, ext: true, tab: a ? tabOf(a) : null, agent: a, term, lead: false });
+  }
   return treeRows(nodes);
+}
+const tabOf = (a) => spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === a.tab) ?? null;
+
+// Subtrees hidden in the sidebar (row keys), shared by the docked sidebar and its peek window. Default: none.
+export const KEY_FOLDED = "loomr.side.folded";
+const folded = () => new Set(shared(KEY_FOLDED) ?? []);
+export function toggleFold(key) {
+  const s = folded();
+  s.has(key) ? s.delete(key) : s.add(key);
+  setShared(KEY_FOLDED, [...s]);
+}
+// An ext row's click: that agent in its own space and tab; a terminal with no agent opens its terminal window.
+function openLinked(r) {
+  if (r.agent) return showAgentAnywhere(r.agent);
+  openTerminal({ address: r.term.address, name: agentTitle(null, r.term) });
 }
 
 let hovered = null;
 export function sideTabs(t, floating = false) {
-  const rows = sideRows(), tabs = rows.filter((r) => r.lead).map((r) => r.tab), cur = currentAgent();
-  const split = new Set(rows.filter((r) => !r.lead).map((r) => r.tab.id));
-  const kidOn = Boolean(cur) && rows.some((r) => !r.lead && r.agent.address === cur.address);
-  const layout = sideLayout(rows);
+  const all = sideRows(), tabs = all.filter((r) => r.lead).map((r) => r.tab), cur = currentAgent();
+  const split = new Set(all.filter((r) => !r.lead && !r.ext).map((r) => r.tab.id));
+  const kidOn = Boolean(cur) && all.some((r) => !r.lead && !r.ext && r.agent.address === cur.address);
+  const rows = foldTree(all, folded()), layout = sideLayout(rows);
   // The tree's lines: 1px in the border colour, bridging the 1px gap above the row so a rail reads as one line.
   const rails = (id, { segs, tick }) => div().id(`${id}-branch`).absolute().top(0).left(0).size_full()
     .children(segs.map((s, k) => div().id(`${id}-rail-${k}`).absolute().left(s.x).w(1).top(s.top ? s.top : -1).h(s.bottom - s.top + (s.top ? 0 : 1)).bg(t.border)))
     .when(Boolean(tick), (el) => el.child(div().id(`${id}-tick`).absolute().left(tick.x).top(tick.y).w(tick.w).h(1).bg(t.border)));
-  const row = ({ tab, agent: a, lead }, i) => {
-    const id = lead ? `side-tab-${tab.id}` : `side-agent-${bare(a.address)}`, kids = lead && split.has(tab.id);
-    const on = tab.active && (lead ? !kidOn : cur?.address === a.address);
+  const row = (r, i) => {
+    const { tab, agent: a, lead, ext } = r;
+    const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
+    const on = !ext && tab.active && (lead ? !kidOn : cur?.address === a.address);
     const g = layout[i];
-    const x = on || hovered === id, orch = isOrch(a), label = lead ? tabLabelOf(tab) : agentLabel(a);
+    const x = on || hovered === id, orch = isOrch(a);
+    // An ext row is named against this space: its worktree folder may be its own space's name, and tells it apart here.
+    const label = lead ? tabLabelOf(tab) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: activeSpace()?.name ?? "" }) : agentLabel(a);
     const engine = orch ? engineOf(a, termOf(a.address)) : null;
-    const open = lead ? () => showTab(tab, kids ? a.address : null) : () => showAgent(a.address, tab);
-    const menu = lead ? () => tabItems(tab, { agent: tabAgents(tab.id)[0] ?? null, list: tabs }) : () => [{ label: "Open terminal", act: "terminal", args: { address: a.address } }];
+    const open = lead ? () => showTab(tab, kids ? a.address : null) : ext ? () => openLinked(r) : () => showAgent(a.address, tab);
+    const address = a?.address ?? r.term?.address;
+    const menu = lead ? () => tabItems(tab, { agent: tabAgents(tab.id)[0] ?? null, list: tabs }) : () => [{ label: "Open terminal", act: "terminal", args: { address } }];
+    const fold = div().id(`${id}-fold`).flex_none().h(18).px(5).flex().items_center().rounded(4).text_size(11).text_color(t.dim)
+      .tooltip(r.collapsed ? "Show workers" : "Hide workers").hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleFold(r.key); cx?.notify?.(); })
+      .child(foldMark(r.count, r.collapsed));
     return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(10).gap(9).items_center().rounded(7).text_size(g.font)
       .when(g.gap > 0, (el) => el.mb(g.gap))
       .text_color(on ? t.foreground : g.kid ? t.dim : t.muted).when(on, (el) => el.bg(t.selected).font_weight(600))
@@ -95,11 +127,12 @@ export function sideTabs(t, floating = false) {
       .on_mouse_down("left", stop).on_click(open)
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(menu(), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
       .when(g.segs.length > 0 || Boolean(g.tick), (el) => el.child(rails(id, g)))
-      .child(h_flex().w(22).flex_none().justify_center().child(statusMark(lead ? tab.status : a.status, t)))
+      .child(h_flex().w(22).flex_none().justify_center().child(statusMark(lead ? tab.status : a?.status ?? r.term?.status ?? null, t)))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === ORCH ? t.accent : t.foreground)).child(label))
         .when(orch && label !== ORCH, (el) => el.child(div().id(`side-orch-${tab.id}`).flex_none().h(16).px(5).flex().items_center().rounded(4).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child(ORCH)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(engine))))
+      .when(r.count > 0, (el) => el.child(fold))
       .when(x && lead, (el) => el.child(button(t, `side-close-${tab.id}`, "×", (_e, cx) => { cx?.stop_propagation?.(); closeTab(tab.id); }, 18).text_size(15)));
   };
   return v_flex().id("side-tabs").pl(12).pt(2).pb(6).gap(1)

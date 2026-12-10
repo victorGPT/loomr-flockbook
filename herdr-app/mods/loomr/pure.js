@@ -1,4 +1,4 @@
-// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
+// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, composer queue, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -137,6 +137,75 @@ export function sideLayout(rows) {
     const gap = kid && i + 1 < rows.length && depth(rows[i + 1]) === 0 ? SIDE_GROUP_GAP : 0;
     return { h, font, pl: SIDE_PL + d * SIDE_STEP, kid, segs, tick: kid ? { x: railX(d - 1), y: h / 2, w: SIDE_TICK } : null, gap };
   });
+}
+
+// Cross-directory children: live terminals whose HC `parent` chain reaches a key in `have` (the rows already
+// listed), though their own tab is elsewhere (a worker started in a sibling worktree, so another space). Each once,
+// a parent before its children; a key already listed is never added again. Item: { key, parent, term }.
+export function linkedKids(have, terms = []) {
+  const known = new Set(have), out = [];
+  const live = (terms ?? []).filter((k) => k?.parent && (k.state ?? "live") === "live");
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of live) {
+      const key = bare(k.address), p = bare(k.parent);
+      if (key && !known.has(key) && known.has(p)) { known.add(key); out.push({ key, parent: p, term: k }); grew = true; }
+    }
+  }
+  return out;
+}
+
+// For each row of `treeRows`: how many rows sit under it (every deeper row before the next row at its depth or less).
+export function descendantCounts(rows) {
+  const depth = (r) => r?.depth ?? 0;
+  return rows.map((r, i) => {
+    let n = 0;
+    for (let j = i + 1; j < rows.length && depth(rows[j]) > depth(r); j++) n++;
+    return n;
+  });
+}
+
+// The rows left shown when the rows keyed in `collapsed` hide what is under them. Each row gets `count`, its
+// descendants in the whole tree (hidden ones too), and `collapsed`; a row with nothing under it never collapses.
+export function foldTree(rows, collapsed = new Set()) {
+  const counts = descendantCounts(rows), out = [];
+  let under = Infinity;   // rows deeper than this are inside a collapsed subtree
+  rows.forEach((r, i) => {
+    const d = r.depth ?? 0;
+    if (d > under) return;
+    under = Infinity;
+    const shut = counts[i] > 0 && collapsed.has(r.key);
+    out.push({ ...r, count: counts[i], collapsed: shut });
+    if (shut) under = d;
+  });
+  return out;
+}
+// The toggle on a row with rows under it: "▾ N" while they show, "▸ N" while collapsed.
+export const foldMark = (count, collapsed = false) => `${collapsed ? "▸" : "▾"} ${count}`;
+
+// Composer queue: while the agent works, Enter queues the message; it goes out once the agent has stopped working
+// (idle or done) for QUEUE_SETTLE_MS, so the agent's screen has finished drawing. One item per stop.
+export const QUEUE_SETTLE_MS = 300;
+export const isWorking = (status) => status === "working";
+const canFlush = (status) => status === "idle" || status === "done";
+// One tick of an agent's queue. `st`: { armed, idleAt } (armed: working was seen since the last send). Returns the
+// next state and whether to send the next item now. A blocked agent (a question on screen) or one that is gone
+// gets nothing: the queue waits.
+export function queueStep(st, status, now, settle = QUEUE_SETTLE_MS) {
+  const armed = Boolean(st?.armed);
+  if (isWorking(status)) return { st: { armed: true, idleAt: null }, flush: false };
+  if (!armed || !canFlush(status)) return { st: { armed, idleAt: null }, flush: false };
+  const idleAt = st?.idleAt ?? now;
+  if (now - idleAt >= settle) return { st: { armed: false, idleAt: null }, flush: true };
+  return { st: { armed: true, idleAt }, flush: false };
+}
+export const queueLabel = (n) => `Queued (${n}) · Sends when idle`;
+// A queued message on one line, cut at `max` characters; files only: their names.
+export function queuePreview(item, max = 120) {
+  const text = String(item?.text ?? "").replace(/\s+/g, " ").trim();
+  const files = (item?.files ?? []).map((p) => String(p).split("/").pop());
+  const s = text || files.join(", ");
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
 }
 
 export function mergeQuoteText(existing, quote) {

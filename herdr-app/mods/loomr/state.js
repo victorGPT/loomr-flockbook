@@ -150,6 +150,16 @@ export function showAgent(address, tab = null) {
   showScreen("chat");
 }
 
+// An agent in any space (a worker whose tab sits in another space): its space and tab are selected first.
+export function showAgentAnywhere(a) {
+  const sp = spaces().find((s) => (s.tabs ?? []).some((t) => t.id === a.tab)) ?? spaces().find((s) => s.id === a.space);
+  setShared(KEY_AGENT, a.address);
+  if (sp && !sp.active) run("space.select", { id: sp.id });
+  run("tab.select", { id: a.tab });
+  run("agent.focus", { terminal: a.address });
+  showScreen("chat");
+}
+
 export const KEY_SETTINGS = "flockbook.settings";
 export const SETTINGS_W = 760, SETTINGS_H = 0.8;
 export function showSettings() {

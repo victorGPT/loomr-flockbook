@@ -1,18 +1,23 @@
 // Under the chat: the status tag row (model, effort, context, cost, folder, branch, agent) and the
-// box to reply in. Enter sends through the sidecar's `send`; "+" or a drop attaches files.
+// box to reply in. Enter sends through the sidecar's `send`; "+" or a drop attaches files. While the agent works,
+// Enter queues the message instead and it goes out when the agent stops; ⌘Enter (Ctrl+Enter) or "Send now" steers.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
-import { theme, panes, home, exec, window } from "herdr";
+import { theme, panes, home, exec, window, agents, checking } from "herdr";
 import { agentName, icon, SPIN_MS } from "./state.js";
 import * as sidecar from "./sidecar.js";
 import { setting } from "./config.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
-import { fuzzyCommands, mergeSkills } from "./pure.js";
+import { fuzzyCommands, mergeSkills, isWorking, queueStep, queueLabel, queuePreview } from "./pure.js";
 
 export const STATUS_MS = 5000;
 // The send results after which the text is out of the composer (it went, may still arrive, or sits in the agent's box).
 export const WENT_OUT = ["sent", "unconfirmed", "unsubmitted"];
 export const UNSUBMITTED = "The text is in the agent's box but did not go. Press Enter in the terminal.";
+// How often the queue checks whether its agents stopped working, and how many queued messages show above the box.
+export const QUEUE_TICK_MS = 100;
+export const QUEUE_ROWS = 3;
+export const EDIT_FULL = "Clear the box to edit a queued message.";
 
 // The pane of a terminal address: its folder and branch.
 export function paneOf(address) {
@@ -197,9 +202,11 @@ export class Composer {
     this.input.on("paste_other", (_e, cx) => cx.spawn((cx) => this.paste(cx, undefined)));
     // Enter sends. On Shift+Enter the box puts the new line in itself (at the cursor, over a selection);
     // the submit with shift only reports it, so do nothing here. Adding "\n" here gives two new lines.
+    // With the secondary key (⌘ on macOS, Ctrl elsewhere) it steers: sent now, even while the agent works.
     this.input.on("submit", (e, cx) => {
       if (e?.shift) return;
-      cx.spawn((cx) => this.submit(cx));
+      const steer = Boolean(e?.secondary);
+      cx.spawn((cx) => this.submit(cx, steer));
     });
     this.empty = true;
     // The last two texts the box reported, so a submit knows the text before Enter's new line (the box
@@ -234,6 +241,11 @@ export class Composer {
     this.status = new Map();   // address → status line
     this.statusAt = 0;
     this.statusBusy = false;
+    this.queues = new Map();    // address → [{ id, text, files }] waiting for the agent to stop working
+    this.flow = new Map();      // address → queueStep state
+    this.flushing = new Set();  // addresses with a queued message going out now (one at a time)
+    this.queueSeq = 0;
+    if (!checking() && _cx?.timer?.every) _cx.timer.every(QUEUE_TICK_MS, (c) => this.tickQueue(c));
     watchComposerQuote(this, _cx);
   }
 
@@ -370,7 +382,84 @@ export class Composer {
     cx.notify();
   }
 
-  async submit(cx) {
+  // The agent's live status (agents() is the truth; the box's agent may be an older copy); null once it is gone.
+  statusOf(address) {
+    return (agents() ?? []).find((a) => a.address === address)?.status ?? null;
+  }
+
+  queueOf(address) { return this.queues.get(address) ?? []; }
+
+  enqueue(a, text, files, cx) {
+    this.queues.set(a, [...this.queueOf(a), { id: ++this.queueSeq, text, files }]);
+    this.flow.set(a, { armed: true, idleAt: null });   // it was just seen working
+    cx?.notify?.();
+  }
+
+  // Each tick: an agent that stopped working (idle or done, for QUEUE_SETTLE_MS) gets its next queued message.
+  // One send per stop and per agent at a time; a send that fails goes back to its place and waits for the next stop.
+  tickQueue(cx, now = Date.now()) {
+    for (const [a, q] of [...this.queues]) {
+      if (!q.length) { this.queues.delete(a); this.flow.delete(a); continue; }
+      const { st, flush } = queueStep(this.flow.get(a), this.statusOf(a), now);
+      if (flush && this.flushing.has(a)) { this.flow.set(a, { armed: true, idleAt: null }); continue; }
+      this.flow.set(a, st);
+      if (flush) cx.spawn((cx) => this.sendQueued(a, q[0].id, cx));
+    }
+  }
+
+  // Sends queued item `id` of agent `a` now ("Send now", or the queue's turn). Resolves whether it went out.
+  async sendQueued(a, id, cx) {
+    const q = this.queueOf(a), i = q.findIndex((x) => x.id === id);
+    if (i < 0 || this.flushing.has(a)) return false;
+    const item = q[i];
+    const rest = q.filter((x) => x !== item);
+    rest.length ? this.queues.set(a, rest) : this.queues.delete(a);
+    this.flushing.add(a); cx.notify();
+    try {
+      const { ok, note } = await this.deliver(a, item.text, item.files, cx);
+      if (!ok) { const back = [...this.queueOf(a)]; back.splice(Math.min(i, back.length), 0, item); this.queues.set(a, back); }
+      if (this.address === a) this.note = note;
+      return ok;
+    } finally { this.flushing.delete(a); cx.notify(); }
+  }
+
+  dropQueued(a, id, cx) {
+    const rest = this.queueOf(a).filter((x) => x.id !== id);
+    rest.length ? this.queues.set(a, rest) : this.queues.delete(a);
+    cx?.notify?.();
+  }
+
+  // Back into the box to change it, when the box is empty; else a note says to clear it first.
+  editQueued(a, id, cx) {
+    const item = this.queueOf(a).find((x) => x.id === id);
+    if (!item || this.address !== a) return;
+    if (this.input.value().trim() || this.files.length) { this.note = { text: EDIT_FULL, bad: false }; cx?.notify?.(); return; }
+    this.dropQueued(a, id, cx);
+    this.setText(item.text); this.files = item.files; this.empty = !item.text.trim(); this.note = null;
+    this.input.focus?.();
+    cx?.notify?.();
+  }
+
+  // One sidecar send: { ok: the text went out, note: what to say under the box }.
+  async deliver(a, text, files, cx) {
+    this.onSend?.(a, cx);
+    const r = await sidecar.send(a, withFiles(text, files), files, this.seen?.(a) ?? null);
+    const done = r.lines.find((l) => l.type === "done");
+    const moved = sidecar.agentChanged(done), fresh = sidecar.newConversation(done);
+    // "sent", "unconfirmed" (it may still arrive) and "unsubmitted" (it sits in the agent's box) mean the text went
+    // out: a second send would type it twice. Any other result did not send.
+    // The mod never presses Enter itself: the sidecar's send already checked the agent's box (docs/protocol.md, done).
+    if (r.error || !done || !WENT_OUT.includes(done.result)) {
+      if (fresh) this.onNewConversation?.(a, cx);
+      return { ok: false, note: { text: fresh ? sidecar.NEW_CONVERSATION : moved ? sidecar.AGENT_CHANGED : (r.error?.message ?? done?.message) || "The message was not sent.", bad: true } };
+    }
+    if (done.result === "unconfirmed") return { ok: true, note: { text: "Sent. The agent did not confirm it yet.", bad: false } };
+    if (done.result === "unsubmitted") return { ok: true, note: { text: done.message || UNSUBMITTED, bad: true } };
+    return { ok: true, note: null };
+  }
+
+  // `steer`: send now even while the agent works. Otherwise a working agent gets it queued.
+  async submit(cx, steer = false) {
     const a = this.address, b = this;
     if (this.sending || !a) return;
     const now = b.input.value();
@@ -384,29 +473,42 @@ export class Composer {
     const s = text !== this.slashClosed ? this.slashFor(text) : null;
     if (s && !s.items.some((c) => c.name === s.query)) return this.complete(s, s.items[s.pick], cx);
     const files = b.files;
+    if (!steer && isWorking(this.statusOf(a))) {
+      b.setText(""); b.files = []; this.empty = true; this.note = null;
+      return this.enqueue(a, text, files, cx);
+    }
     this.sending = true; this.note = null;
-    this.onSend?.(a, cx);
     b.setText(""); b.files = [];
     cx.notify();
     try {
-      const r = await sidecar.send(a, withFiles(text, files), files, this.seen?.(a) ?? null);
-      const done = r.lines.find((l) => l.type === "done");
-      const moved = sidecar.agentChanged(done), fresh = sidecar.newConversation(done);
-      // "sent", "unconfirmed" (it may still arrive) and "unsubmitted" (it sits in the agent's box) mean the text went
-      // out: the box stays empty, as a second send would type it twice. Any other result did not send.
-      // The mod never presses Enter itself: the sidecar's send already checked the agent's box (docs/protocol.md, done).
-      if (r.error || !done || !WENT_OUT.includes(done.result)) {
-        // Put the text back, unless the box moved to another agent or something new was typed.
+      const { ok, note } = await this.deliver(a, text, files, cx);
+      // Not sent: put the text back, unless the box moved to another agent or something new was typed.
+      if (!ok) {
         if (this.address === a && !b.input.value()) { b.setText(text); b.files = files; }
         else if (this.address !== a) this.drafts.set(a, { text, files });
-        this.note = { text: fresh ? sidecar.NEW_CONVERSATION : moved ? sidecar.AGENT_CHANGED : (r.error?.message ?? done?.message) || "The message was not sent.", bad: true };
-        if (fresh) this.onNewConversation?.(a, cx);
-      } else if (done.result === "unconfirmed") {
-        this.note = { text: "Sent. The agent did not confirm it yet.", bad: false };
-      } else if (done.result === "unsubmitted") {
-        this.note = { text: done.message || UNSUBMITTED, bad: true };
       }
+      this.note = note;
     } finally { this.sending = false; cx.notify(); }
+  }
+
+  // Above the box while messages wait: a dot, "Queued (N) · Sends when idle", and each message (the first
+  // QUEUE_ROWS) with Send now, Edit and ×. Paper: no border, no card.
+  queueStrip(a, q, t) {
+    const busy = this.flushing.has(a);
+    const act = (id, label, fn, tip) => div().id(id).flex_none().h(20).px(6).flex().items_center().rounded(5).text_size(11.5)
+      .text_color(t.muted).when(Boolean(tip), (el) => el.tooltip(tip)).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => fn(cx)).child(label);
+    const item = (x) => h_flex().id(`queue-item-${x.id}`).w_full().h(24).gap(4).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(queuePreview(x)))
+      .child(act(`queue-send-${x.id}`, "Send now", (cx) => cx.spawn((cx) => this.sendQueued(a, x.id, cx)), "Send it now, while the agent works"))
+      .child(act(`queue-edit-${x.id}`, "Edit", (cx) => this.editQueued(a, x.id, cx)))
+      .child(act(`queue-drop-${x.id}`, "×", (cx) => this.dropQueued(a, x.id, cx), "Remove from the queue"));
+    return v_flex().id("queue").w_full().max_w(800).px(12).gap(0)
+      .child(h_flex().id("queue-head").h(20).gap(6).items_center().text_size(11.5).text_color(t.muted)
+        .child(div().size(6).flex_none().rounded(3).bg(busy ? t.accent : t.working))
+        .child(div().child(queueLabel(q.length))))
+      .children(q.slice(0, QUEUE_ROWS).map(item))
+      .when(q.length > QUEUE_ROWS, (el) => el.child(div().id("queue-more").h(18).text_size(11).text_color(t.dim).child(`+${q.length - QUEUE_ROWS} more`)));
   }
 
   render(agent, t) {
@@ -430,6 +532,8 @@ export class Composer {
         .child(`${s.top + 1}–${s.top + shown.length} of ${s.items.length}`)
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
+    const queue = this.queueOf(b.address), working = isWorking(this.statusOf(b.address));
+    const steerKey = (window()?.platform ?? "macos") === "macos" ? "⌘↩" : "Ctrl+↩";
     const tag = (x) => h_flex().h(22).px(8).gap(4).items_center().rounded(11).flex_none().text_size(11.5)
       .bg(x.warn ? t.blocked : t.chrome).text_color(x.warn ? t.background : t.muted).border(1).border_color(x.warn ? t.blocked : t.border)
       .when(x.kind === "branch", (el) => el.child(svg(icon("branch")).size(11)))
@@ -446,6 +550,7 @@ export class Composer {
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
+      .when(queue.length > 0, (el) => el.child(this.queueStrip(b.address, queue, t)))
       .child(v_flex().id("box").w_full().max_w(800).rounded(16).bg(t.raised).border(1).border_color(t.border).shadow_sm().px(12).pt(10).pb(8).gap(6)
         .when(this.files.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(this.files.map(fileChip))))
         .child(div().id("slash-keys").w_full()
@@ -460,6 +565,8 @@ export class Composer {
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => cx.spawn((cx) => this.pick(cx))).child(svg(icon("plus")).size(15))))
           .child(div().flex_1())
+          .when(working && !empty, (el) => el.child(div().id("queue-hint").flex_none().text_size(11.5).text_color(t.dim)
+            .child(`↩ queues · ${steerKey} sends now`)))
           .when(Boolean(branch), (el) => el.child(h_flex().gap(4).items_center().text_size(12).text_color(t.muted)
             .child(svg(icon("branch")).size(12)).child(div().max_w(200).truncate().child(branch.text))))
           .child(div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
