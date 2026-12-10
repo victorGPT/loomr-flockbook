@@ -8,6 +8,6 @@ pub mod observe;
 pub mod session;
 pub mod wrapper;
 
-pub use client::HcClient;
+pub use client::{HcClient, SendReport};
 pub use session::HcSession;
 pub use wrapper::TreeCheck;

@@ -96,6 +96,39 @@ test("a blank box sends nothing; a failed send puts the text back with the reaso
   assert.match(textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note")), /Clear it in the terminal first/);
 });
 
+test("multiline send: one sidecar send, the mod never presses Enter; sent / unconfirmed / unsubmitted keep the box empty", async () => {
+  const cx = fakeCx(); const c = new Composer(cx);
+  const b = c.box(fake.agents[0]);
+  const msg = "line one\nline two\nline three";
+  const note = () => textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note"));
+  // Anything but the one send: an Enter or keys from the mod would go to the agent as a second submit.
+  const extra = () => log.exec.filter(([, args]) => args[0] !== "send" && args[0] !== "status" && args[0] !== "version" && args[0] !== "commands");
+  const keysCalls = () => log.exec.filter(([cmd, args]) => cmd === "hc" || args.includes("keys") || args.includes("enter"));
+  for (const [result, message, shown] of [
+    ["sent", null, ""],
+    ["unconfirmed", "no answer in time; the text may still arrive", "Sent. The agent did not confirm it yet."],
+    ["unsubmitted", "The text is in the agent's box but did not go. Press Enter in the terminal.", "Press Enter in the terminal"],
+  ]) {
+    sent.length = 0; log.exec.length = 0;
+    fake.sendResult = result; fake.sendMessage = message;
+    b.input.set_value(msg + "\n"); b.input._h.submit({}, cx); await cx.settle();
+    assert.equal(sent.length, 1, `${result}: exactly one send`);
+    assert.equal(sent[0][4], msg, `${result}: the lines go as one text, newlines kept`);
+    assert.deepEqual(keysCalls(), [], `${result}: no Enter or keys from the mod`);
+    assert.deepEqual(extra(), [], `${result}: nothing else after the send`);
+    assert.equal(b.input.value(), "", `${result}: the text went out; the box stays empty (a retry would type it twice)`);
+    if (shown) assert.ok(note().includes(shown), `${result}: note ${note()}`); else assert.equal(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note"), null);
+    // Waiting longer brings no late Enter either.
+    await cx.settle(); assert.equal(sent.length, 1); assert.deepEqual(keysCalls(), []);
+  }
+  // unsubmitted is a warning, unconfirmed is not.
+  fake.sendResult = "unsubmitted"; fake.sendMessage = null;
+  b.input.set_value("x\ny\n"); b.input._h.submit({}, cx); await cx.settle();
+  assert.equal(c.note.bad, true);
+  assert.match(c.note.text, /Press Enter in the terminal/, "the default text when the helper gave none");
+  fake.sendResult = undefined; fake.sendMessage = undefined;
+});
+
 test("each agent keeps its own draft", () => {
   const cx = fakeCx(); const c = new Composer(cx);
   c.box(fake.agents[0]).input.set_value("for api");

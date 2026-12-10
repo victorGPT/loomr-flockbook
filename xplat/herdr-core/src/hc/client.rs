@@ -23,6 +23,14 @@ pub struct HcClient {
     wrapper: Arc<TreeCheck>,
 }
 
+/// What hc's `terminal.send` said (`SendResult`): `started`, whether the program went `working` within a few seconds
+/// of the Enter (None: it does not report status, or an older hc); `status`, its status word when the text went in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SendReport {
+    pub started: Option<bool>,
+    pub status: Option<String>,
+}
+
 /// The `result` object (empty when null or not an object), or the error as `Server{code: kind}`.
 pub fn rpc_result(o: &Value) -> Result<Value, HerdrError> {
     if let Some(err) = o.get("error").filter(|e| e.is_object()) {
@@ -135,16 +143,26 @@ impl HcClient {
 
     /// `terminal.send`: pastes `text` and presses Enter once nobody has typed for ~3 s.
     pub fn send(&self, text: &str, pane_id: &str) -> Result<(), HerdrError> {
-        self.call("terminal.send", json!({"terminal": Self::address(pane_id)?, "text": text}), Some(self.send_timeout))?;
-        Ok(())
+        self.send_report(text, pane_id).map(|_| ())
+    }
+
+    /// `send`, with what hc said about it (`SendResult`).
+    pub fn send_report(&self, text: &str, pane_id: &str) -> Result<SendReport, HerdrError> {
+        let r = self.call("terminal.send", json!({"terminal": Self::address(pane_id)?, "text": text}), Some(self.send_timeout))?;
+        Ok(SendReport { started: r.get("started").and_then(Value::as_bool), status: r.get("status").and_then(Value::as_str).map(String::from) })
     }
 
     /// `send`, as the composer needs it: a timeout is `Unconfirmed`, anything else that fails is `Failed`.
     pub fn deliver(&self, text: &str, pane_id: &str) -> DeliveryOutcome {
-        match self.send(text, pane_id) {
-            Ok(()) => DeliveryOutcome::Sent,
-            Err(HerdrError::Timeout(_)) => DeliveryOutcome::Unconfirmed,
-            Err(_) => DeliveryOutcome::Failed,
+        self.delivery(text, pane_id).0
+    }
+
+    /// `deliver`, with hc's report when it was `Sent` (default otherwise).
+    pub fn delivery(&self, text: &str, pane_id: &str) -> (DeliveryOutcome, SendReport) {
+        match self.send_report(text, pane_id) {
+            Ok(r) => (DeliveryOutcome::Sent, r),
+            Err(HerdrError::Timeout(_)) => (DeliveryOutcome::Unconfirmed, SendReport::default()),
+            Err(_) => (DeliveryOutcome::Failed, SendReport::default()),
         }
     }
 
@@ -152,9 +170,14 @@ impl HcClient {
     /// beside it (`terminal.put`) and the text names that copy. A file that cannot be read or put fails before
     /// anything is sent.
     pub fn deliver_files(&self, text: &str, pane_id: &str, files: &[String]) -> DeliveryOutcome {
+        self.delivery_files(text, pane_id, files).0
+    }
+
+    /// `deliver_files`, with hc's report as `delivery` gives it.
+    pub fn delivery_files(&self, text: &str, pane_id: &str, files: &[String]) -> (DeliveryOutcome, SendReport) {
         match self.placed(text, pane_id, files) {
-            Some(typed) => self.deliver(&typed, pane_id),
-            None => DeliveryOutcome::Failed,
+            Some(typed) => self.delivery(&typed, pane_id),
+            None => (DeliveryOutcome::Failed, SendReport::default()),
         }
     }
 

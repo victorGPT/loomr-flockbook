@@ -639,6 +639,11 @@ fn box_rows(lines: &[String], mark: char) -> Vec<String> {
 /// box, and the screen's text has no dim: then only a box that starts with "/" (a command being typed; a suggestion
 /// is not one) counts as text, and any other text is a doubt.
 pub fn box_has_text(kind: &str, screen: &str, claude_suggests: bool) -> Option<bool> {
+    input_rows(kind, screen, claude_suggests).map(|rows| rows.iter().any(|r| !trim(r).is_empty()))
+}
+
+/// The rows of the agent's input box as `box_has_text` finds them (a placeholder as no rows); None where it cannot tell.
+pub fn input_rows(kind: &str, screen: &str, claude_suggests: bool) -> Option<Vec<String>> {
     let lines = lines_of(screen);
     let rows = match kind {
         // "❯ " and its rows between the last two rules; its placeholder: "Try \"…\"", or the queue's.
@@ -684,7 +689,24 @@ pub fn box_has_text(kind: &str, screen: &str, claude_suggests: bool) -> Option<b
         }
         _ => return None,
     };
-    Some(rows.iter().any(|r| !trim(r).is_empty()))
+    Some(rows)
+}
+
+/// Whether the agent's input box (`input_rows`) shows `text` (the start of its first line that is not blank), or a paste the agent
+/// folded ("[Pasted text #1 +40 lines]"). Whitespace is left out on both sides: the box wraps and indents. Claude Code's
+/// box is read as typed text here (a dim suggestion never reads as the message just sent). Unknown box: false.
+pub fn box_holds(kind: &str, screen: &str, text: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let Some(rows) = input_rows(kind, screen, false) else { return false };
+    let shown = bare(&rows.concat());
+    if shown.is_empty() {
+        return false;
+    }
+    if shown.contains("[Pastedtext") {
+        return true;
+    }
+    let head: String = text.lines().map(bare).find(|l| !l.is_empty()).unwrap_or_default().chars().take(24).collect();
+    !head.is_empty() && shown.contains(&head)
 }
 
 /// Claude Code's box when it is one row starting with "/" (with prompt suggestions on, `box_has_text` counts it as

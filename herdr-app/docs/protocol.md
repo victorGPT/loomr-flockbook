@@ -754,12 +754,21 @@ grok. Read from files only; no key goes to the agent. Another agent: `commands` 
 | `sent` | The keys or the text went out. | Clears the card or the composer. |
 | `changed` | Another card, or none, is on screen now. Nothing was sent. | Reads `card` again. |
 | `unconfirmed` | herdr-core did not answer in time. The text or the key may still arrive. | Keeps the composer empty (a retry could send it twice) and says so; an approval shows as `answered`. |
+| `unsubmitted` | `send` only: the text is in the agent's box, but its Enter did not go and the extra Enter was not allowed (another agent in the pane, or the key failed). `message`: "The text is in the agent's box but did not go. Press Enter in the terminal." | Keeps the composer empty (the text is in the agent's box), shows `message`. |
 | `no-identity` | Flockbook cannot tell the agent from another program in that terminal (hc: no process, for example under a wrapper script). Nothing was sent; a retry does not help. | Keeps the text or the card, shows `message`. |
 | `answered` | `approve` only: this prompt was answered less than 60 s ago (or its key may still arrive) and is still on screen. Nothing was sent. | Shows the note; no buttons. |
 | `busy` | `approve` only: another press of a prompt in this terminal (another view, or a double key) was being handled at the same moment. Nothing was sent and nothing is decided. | Keeps the card and its buttons, shows `message` (press again). |
 | `opens_screen` | `send` only: the text is a screen command alone (`/model`, `/status`), and its screen would open in the terminal. Nothing was sent. `message` says what to add. | Keeps the text, shows `message`. |
 | `box_not_empty` | `send` only: the agent's own input box already has text (the text would go after it: "/" and "/status" make "//status"). Nothing was sent. `message`: "The agent's box has text in it. Clear it in the terminal first. Nothing was sent." | Keeps the text, shows `message`. |
 | `failed` | It did not go out. `message` says why. | Keeps the text or the card, shows `message`. |
+
+`send` checks that the message went: hc's `terminal.send` answers `started` (whether the agent went `working` within a
+few seconds of its Enter). When it says `false` while the agent was `idle` or `done` (a TUI still taking in a long
+paste can swallow that Enter), `send` reads the screen once; only when the agent's box (as below) shows the start of
+the message, or a folded paste ("[Pasted text #1 +N lines]"), it presses Enter once more, behind the key gate, and
+answers `sent`. A send that started, an agent `working` (a message may queue) or `blocked` (a dialog would take the
+key), no status, a screen not read, a box not found or with other text, or a send slower than 12 s: no key. The mod
+never presses Enter after a send.
 
 `send` reads the screen right before it types. Where it finds the agent's input box and the box has text, it sends
 nothing (`box_not_empty`). The box per agent (queue.rs `box_has_text`): Claude Code, the rows after "❯" between the

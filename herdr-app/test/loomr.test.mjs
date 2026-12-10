@@ -12,6 +12,7 @@ import { agent, space } from "./fixtures.mjs";
 import {
   FOLD, isFoldId, visibleRows, foldLabel, shownIndexOf, pureFor, orchestrators, guardedTerminals,
   realName, engineOf, agentTitle, tabTitle, treeRows, ORCH, mergeQuoteText, mergeSkills, fuzzyCommands,
+  sideLayout, railX, SIDE_ROW, SIDE_GROUP_GAP,
 } from "../mods/loomr/pure.js";
 import { KEY_QUOTE, applyComposerQuote, sideRows } from "../mods/loomr/loomr.js";
 import { Composer, matchCommands } from "../mods/loomr/composer.js";
@@ -154,6 +155,37 @@ test("treeRows: parent → child depth-first, ORCH subtrees first, same-tab home
   assert.deepEqual(treeRows([]), []);
 });
 
+test("sideLayout: row sizes, indent, continuous 1px rails per ancestor level, └ on the last child, squad gap", () => {
+  // ORCH ├ a ├ b │ └ b1 └ c   then a lone top tab, then a top tab with one child (last rows: no gap after).
+  const L = sideLayout([0, 1, 1, 2, 1, 0, 0, 1].map((depth) => ({ depth })));
+  assert.deepEqual(L.map((r) => [r.h, r.font, r.pl]), [[30, 13, 10], [26, 12, 32], [26, 12, 32], [26, 12, 54], [26, 12, 32], [30, 13, 10], [30, 13, 10], [26, 12, 32]]);
+  assert.deepEqual([SIDE_ROW.top.h, SIDE_ROW.kid.h], [30, 26]);
+  const x0 = railX(0), x1 = railX(1);
+  assert.equal(x0, 21, "level-0 rail runs down the axis of a top row's status mark");
+  assert.equal(x1 - x0, 22, "a level per 22px indent");
+  // Parent: the rail starts under its own mark and runs to the row's end.
+  assert.deepEqual(L[0].segs, [{ x: x0, top: 22, bottom: 30 }]);
+  assert.equal(L[0].tick, null);
+  // a: a sibling follows, so the rail goes through.
+  assert.deepEqual(L[1].segs, [{ x: x0, top: 0, bottom: 26 }]);
+  assert.deepEqual(L[1].tick, { x: x0, y: 13, w: 7 });
+  // b (has b1): its parent's rail goes through (c follows), and its own starts under its mark.
+  assert.deepEqual(L[2].segs, [{ x: x0, top: 0, bottom: 26 }, { x: x1, top: 20, bottom: 26 }]);
+  // b1: the level-0 rail passes by (c follows), and b's rail stops at b1's middle (last child).
+  assert.deepEqual(L[3].segs, [{ x: x0, top: 0, bottom: 26 }, { x: x1, top: 0, bottom: 13 }]);
+  assert.deepEqual(L[3].tick, { x: x1, y: 13, w: 7 });
+  // c: last child of ORCH, └ — and the squad ends: a gap before the next top tab.
+  assert.deepEqual(L[4].segs, [{ x: x0, top: 0, bottom: 13 }]);
+  assert.deepEqual(L.map((r) => r.gap), [0, 0, 0, 0, SIDE_GROUP_GAP, 0, 0, 0]);
+  assert.ok(SIDE_GROUP_GAP >= 6 && SIDE_GROUP_GAP <= 8);
+  // A lone top tab draws nothing.
+  assert.deepEqual([L[5].segs, L[5].tick], [[], null]);
+  // Rails of every row stay contiguous: each segment that reaches a row's bottom is met by one at the same x at the next row's top.
+  L.forEach((r, i) => r.segs.filter((s) => s.bottom === r.h && i + 1 < L.length)
+    .forEach((s) => assert.ok(L[i + 1].segs.some((n) => n.x === s.x && n.top === 0), `row ${i} rail at ${s.x} continues`)));
+  assert.deepEqual(sideLayout([]), []);
+});
+
 test("matchCommands & mergeSkills: prefix-first + case-insensitive substring fuzzy matching and full skill merge", async () => {
   const builtins = [{ name: "review", args: ["a"], source: "builtin" }, { name: "model", source: "builtin" }];
   const skills = [
@@ -253,9 +285,11 @@ test("native UI: orchestrator chat folds & expands in place, worker never folds,
   assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*ORCH.*agy/);
   assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
   assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 10);
-  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 24);
-  assert.equal(textOf(byId(sideEl, "side-tab-tb-work-branch")), "↳");
-  assert.equal(byId(sideEl, "side-tab-tb-orch-branch"), null);
+  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 32);
+  assert.equal(textOf(byId(sideEl, "side-tab-tb-work-branch")), "", "a line, not a ↳ glyph");
+  assert.ok(byId(sideEl, "side-tab-tb-work-tick"), "the worker's tick off its parent's rail");
+  assert.ok(byId(sideEl, "side-tab-tb-orch-rail-0"), "the ORCH row starts the rail under its mark");
+  assert.equal(byId(sideEl, "side-tab-tb-orch-tick"), null);
   assert.ok(byId(sideEl, "resources"), "Resources button preserved in sidebar header");
 
   // Chat folds orchestrator noise by default and expands in place on click; collapsed sidebar shows floating button.
@@ -310,8 +344,13 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   let el = render();
   const order = ["side-tab-tb-orch", "side-agent-t-kid", "side-tab-tb-w2", "side-tab-tb-g", "side-tab-tb-a"];
   assert.deepEqual(byId(el, "side-tabs").kids.slice(1).map((k) => k._a.id), order);
-  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [10, 24, 24, 38, 10]);
-  assert.deepEqual(order.map((id) => Boolean(byId(el, id + "-branch"))), [false, true, true, true, false]);
+  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [10, 32, 32, 54, 10]);
+  assert.deepEqual(order.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 30], "workers step down to 26px");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.text_size), [13, 12, 12, 12, 13]);
+  assert.deepEqual(order.map((id) => Boolean(byId(el, id + "-tick"))), [false, true, true, true, false]);
+  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 7, 0], "a gap after the ORCH squad, before the next top tab");
+  assert.equal(byId(el, "side-agent-t-kid")._a.text_color, "#dim", "an unselected worker is softer");
+  assert.equal(byId(el, "side-tab-tb-a")._a.text_color, "#muted");
   assert.match(textOf(byId(el, "side-tab-tb-orch")), /^ORCH agy/, "a nameless orchestrator is titled ORCH");
   assert.match(textOf(byId(el, "side-agent-t-kid")), /same-tab-kid/);
   assert.equal(byId(el, "side-close-tb-orch") ? true : false, true, "the shown tab keeps its close button");

@@ -60,7 +60,7 @@ pub struct Done {
     pub t: &'static str,
     /// "sent", "unconfirmed", "changed", "no-identity", "answered", "failed", "opens_screen" (`send`: a screen
     /// command sent bare; nothing was sent), "box_not_empty" (`send`: the agent's input box has text; nothing was
-    /// sent).
+    /// sent), "unsubmitted" (`send`: the text is in the agent's box but its Enter did not go).
     pub result: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -107,6 +107,35 @@ pub const LOOK_LIMIT: std::time::Duration = std::time::Duration::from_millis(500
 fn dim_suggestion(client: &HcClient, pane_id: &str, screen: &str) -> bool {
     let Some(text) = crate::queue::claude_slash_row(screen) else { return false };
     client.first_paint(pane_id, LOOK_LIMIT).is_ok_and(|p| crate::queue::claude_suggestion_in_paint(&p, &text))
+}
+
+pub const UNSUBMITTED: &str = "The text is in the agent's box but did not go. Press Enter in the terminal.";
+/// How long a send may have taken for `submit_check` to still look: past it, its key could outlast the mod's 30 s.
+pub const SUBMIT_CHECK_WITHIN: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// hc pasted the text and pressed Enter, and says the agent did not go `working` (`started: false`) though it was
+/// idle or done when the text went in: a TUI still taking in a paste can swallow that Enter, and the message then
+/// sits in its box. One look at the screen: only when the agent's box shows this message, Enter goes once more,
+/// behind the key gate (the Enter hc meant to press; nothing else is in the box but what it typed). Any doubt (it
+/// started, no status, `working` (a message may queue), `blocked` (a dialog would take the key), a screen not read,
+/// a box not found or without this text, a slow send): `sent` as hc said, no key.
+fn submit_check(pane: &Pane, client: &HcClient, kind: &str, text: &str, report: &herdr_core::hc::SendReport, took: std::time::Duration) -> Done {
+    let sent = Done::new("sent", None);
+    if report.started != Some(false) || !matches!(report.status.as_deref(), Some("idle" | "done")) || took > SUBMIT_CHECK_WITHIN {
+        return sent;
+    }
+    let Ok(screen) = client.visible_text(&pane.id) else { return sent };
+    if !crate::queue::box_holds(kind, &screen, text) {
+        return sent;
+    }
+    if !keygate::passes(client, Some(&gate(pane)), &pane.id, None, None) {
+        return Done::new("unsubmitted", Some(UNSUBMITTED));
+    }
+    match client.send_named_keys(&["Enter".into()], &pane.id) {
+        Ok(()) => sent,
+        Err(HerdrError::Timeout(_)) => Done::new("unconfirmed", Some("the text is in the agent's box; its Enter may still arrive")),
+        Err(_) => Done::new("unsubmitted", Some(UNSUBMITTED)),
+    }
 }
 
 pub const BOX_NOT_EMPTY: &str = "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.";
@@ -512,9 +541,10 @@ pub fn send(pane: &Pane, client: &HcClient, text: &str, files: &[String], log: O
             }
         }
     }
-    let r = if files.is_empty() { client.deliver(text, &pane.id) } else { client.deliver_files(text, &pane.id, files) };
+    let at = std::time::Instant::now();
+    let (r, report) = if files.is_empty() { client.delivery(text, &pane.id) } else { client.delivery_files(text, &pane.id, files) };
     match r {
-        DeliveryOutcome::Sent => Done::new("sent", None),
+        DeliveryOutcome::Sent => submit_check(pane, client, kind, text, &report, at.elapsed()),
         DeliveryOutcome::Unconfirmed => Done::new("unconfirmed", Some("no answer in time; the text may still arrive")),
         DeliveryOutcome::Failed => Done::new("failed", Some("herdr-core did not take the text")),
     }

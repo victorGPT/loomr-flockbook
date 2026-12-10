@@ -109,6 +109,36 @@ export function treeRows(nodes) {
   return out;
 }
 
+// The sidebar tree's geometry, Flockbook paper: 1px lines, no cards. A top row (an ORCH or a tab on its own) keeps
+// SIDE_ROW.top; a row under a parent steps down to SIDE_ROW.kid and SIDE_STEP further right per depth.
+export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
+export const SIDE_PL = 10, SIDE_STEP = 22, SIDE_ICON = 22, SIDE_TICK = 7, SIDE_GROUP_GAP = 7;
+const ICON_R = 7;   // half the status mark (13 px) and a hair: the rail under a parent starts below its mark
+// The x of the status-mark axis of a row at depth `level` (the mark is centred in its SIDE_ICON column).
+export const railX = (level) => SIDE_PL + level * SIDE_STEP + SIDE_ICON / 2;
+// For each row of `treeRows` (in order): its height, font size and left padding; `segs`, the vertical rail pieces
+// to draw in it ({ x, top, bottom }, px from the row's left and top); `tick`, the short line from the parent's rail
+// to the row's mark; and `gap`, the space after the last row of a squad before the next top row.
+// A rail at level k runs down the axis of the row at depth k and goes on while rows under it follow; the last
+// child's rail stops at its middle (└), a parent's starts under its own mark.
+export function sideLayout(rows) {
+  const depth = (r) => r?.depth ?? 0;
+  return rows.map((r, i) => {
+    const d = depth(r), kid = d > 0, { h, font } = kid ? SIDE_ROW.kid : SIDE_ROW.top;
+    // Whether a row at depth k + 1 comes later, before any row at depth k or less: the level-k rail goes on.
+    const goesOn = (k) => {
+      for (let j = i + 1; j < rows.length; j++) { const e = depth(rows[j]); if (e <= k) return false; if (e === k + 1) return true; }
+      return false;
+    };
+    const segs = [];
+    for (let k = 0; k < d - 1; k++) if (goesOn(k)) segs.push({ x: railX(k), top: 0, bottom: h });
+    if (kid) segs.push({ x: railX(d - 1), top: 0, bottom: goesOn(d - 1) ? h : h / 2 });
+    if (i + 1 < rows.length && depth(rows[i + 1]) > d) segs.push({ x: railX(d), top: h / 2 + ICON_R, bottom: h });
+    const gap = kid && i + 1 < rows.length && depth(rows[i + 1]) === 0 ? SIDE_GROUP_GAP : 0;
+    return { h, font, pl: SIDE_PL + d * SIDE_STEP, kid, segs, tick: kid ? { x: railX(d - 1), y: h / 2, w: SIDE_TICK } : null, gap };
+  });
+}
+
 export function mergeQuoteText(existing, quote) {
   const q = String(quote ?? "").trim();
   if (!q) return String(existing ?? "");

@@ -10,6 +10,9 @@ import { watchComposerQuote, skillList } from "./loomr.js";
 import { fuzzyCommands, mergeSkills } from "./pure.js";
 
 export const STATUS_MS = 5000;
+// The send results after which the text is out of the composer (it went, may still arrive, or sits in the agent's box).
+export const WENT_OUT = ["sent", "unconfirmed", "unsubmitted"];
+export const UNSUBMITTED = "The text is in the agent's box but did not go. Press Enter in the terminal.";
 
 // The pane of a terminal address: its folder and branch.
 export function paneOf(address) {
@@ -389,8 +392,10 @@ export class Composer {
       const r = await sidecar.send(a, withFiles(text, files), files, this.seen?.(a) ?? null);
       const done = r.lines.find((l) => l.type === "done");
       const moved = sidecar.agentChanged(done), fresh = sidecar.newConversation(done);
-      // Only "sent" and "unconfirmed" (it may still arrive) mean the text went out; any other result did not send.
-      if (r.error || !done || (done.result !== "sent" && done.result !== "unconfirmed")) {
+      // "sent", "unconfirmed" (it may still arrive) and "unsubmitted" (it sits in the agent's box) mean the text went
+      // out: the box stays empty, as a second send would type it twice. Any other result did not send.
+      // The mod never presses Enter itself: the sidecar's send already checked the agent's box (docs/protocol.md, done).
+      if (r.error || !done || !WENT_OUT.includes(done.result)) {
         // Put the text back, unless the box moved to another agent or something new was typed.
         if (this.address === a && !b.input.value()) { b.setText(text); b.files = files; }
         else if (this.address !== a) this.drafts.set(a, { text, files });
@@ -398,6 +403,8 @@ export class Composer {
         if (fresh) this.onNewConversation?.(a, cx);
       } else if (done.result === "unconfirmed") {
         this.note = { text: "Sent. The agent did not confirm it yet.", bad: false };
+      } else if (done.result === "unsubmitted") {
+        this.note = { text: done.message || UNSUBMITTED, bad: true };
       }
     } finally { this.sending = false; cx.notify(); }
   }
