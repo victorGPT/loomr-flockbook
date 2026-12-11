@@ -15,6 +15,11 @@ const statusLine = { type: "status", agent: "claude", source: "statusline", tags
   { kind: "model", text: "Opus 5.5", warn: false }, { kind: "effort", text: "high", warn: false },
   { kind: "context", text: "ctx 84%", percent: 84, warn: true }, { kind: "cost", text: "$0.42 est.", warn: false }] };
 
+const THEME = new Proxy({}, { get: (_t, k) => `#${k}` });
+// The newest receipt of t1 and what its line under the bubble says.
+const lastReceipt = (c) => c.receiptsOf("t1").at(-1);
+const receiptLine = (c) => { const r = lastReceipt(c); return r ? textOf(byId(c.receiptsView("t1", THEME, 800), `receipt-state-${r.id}`)) : ""; };
+
 let sent;
 beforeEach(() => {
   reset(); sent = [];
@@ -70,43 +75,42 @@ test("Enter sends the text and files through the sidecar, then empties the box",
   assert.equal(b.input.value(), ""); assert.deepEqual(b.files, []);
 });
 
-test("a blank box sends nothing; a failed send puts the text back with the reason", async () => {
+test("a blank box sends nothing; a failed send keeps its receipt with the reason, Retry and ×; the box stays empty", async () => {
   const cx = fakeCx(); const c = new Composer(cx);
   const b = c.box(fake.agents[0]);
   b.input.set_value("  \n"); await c.submit(cx);
-  assert.equal(sent.length, 0);
-  fake.sendResult = "failed"; fake.sendMessage = "The agent's terminal is gone.";
-  b.input.set_value("hello"); await c.submit(cx);
-  assert.equal(b.input.value(), "hello");
-  assert.match(textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note")), /terminal is gone/);
-  // Another agent in the pane: not sent either; the text comes back with the reason.
-  fake.sendResult = "changed"; fake.sendMessage = "another agent is in this pane now; nothing was sent";
-  b.input.set_value("again"); await c.submit(cx);
-  assert.equal(b.input.value(), "again");
-  assert.match(textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note")), /Another agent is in this pane now/);
-  // An agent Flockbook cannot tell apart: not sent, the text comes back, the sidecar's reason as it is.
-  fake.sendResult = "no-identity"; fake.sendMessage = "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.";
-  b.input.set_value("third"); await c.submit(cx);
-  assert.equal(b.input.value(), "third");
-  assert.match(textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note")), /cannot tell this agent/);
-  // Text already in the agent's own box: not sent, the text stays, the helper says to clear the box.
-  fake.sendResult = "box_not_empty"; fake.sendMessage = "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.";
-  b.input.set_value("/status"); await c.submit(cx);
-  assert.equal(b.input.value(), "/status");
-  assert.match(textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note")), /Clear it in the terminal first/);
+  assert.equal(sent.length, 0); assert.deepEqual(c.receiptsOf("t1"), []);
+  const failed = async (text, result, message, reason) => {
+    fake.sendResult = result; fake.sendMessage = message;
+    b.input.set_value(text); await c.submit(cx);
+    assert.equal(b.input.value(), "", `${result}: the text is in the receipt, not back in the box`);
+    const r = lastReceipt(c);
+    assert.deepEqual([r.text, r.state], [text, "failed"]);
+    assert.match(receiptLine(c), reason);
+    assert.match(receiptLine(c), /Retry ×$/);
+    assert.equal(byId(c.render(fake.agents[0], THEME), "send-note"), null, "the reason is on the receipt");
+  };
+  await failed("hello", "failed", "The agent's terminal is gone.", /terminal is gone/);
+  // Another agent in the pane: not sent either.
+  await failed("again", "changed", "another agent is in this pane now; nothing was sent", /Another agent is in this pane now/);
+  // An agent Flockbook cannot tell apart: the sidecar's reason as it is.
+  await failed("third", "no-identity", "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.", /cannot tell this agent/);
+  // Text already in the agent's own box: the helper says to clear the box.
+  await failed("/status", "box_not_empty", "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.", /Clear it in the terminal first/);
+  assert.equal(c.receiptsOf("t1").length, 4, "no failed message vanishes");
+  fake.sendResult = undefined; fake.sendMessage = undefined;
 });
 
 test("multiline send: one sidecar send, the mod never presses Enter; sent / unconfirmed / unsubmitted keep the box empty", async () => {
   const cx = fakeCx(); const c = new Composer(cx);
   const b = c.box(fake.agents[0]);
   const msg = "line one\nline two\nline three";
-  const note = () => textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note"));
   // Anything but the one send: an Enter or keys from the mod would go to the agent as a second submit.
   const extra = () => log.exec.filter(([, args]) => args[0] !== "send" && args[0] !== "status" && args[0] !== "version" && args[0] !== "commands");
   const keysCalls = () => log.exec.filter(([cmd, args]) => cmd === "hc" || args.includes("keys") || args.includes("enter"));
   for (const [result, message, shown] of [
-    ["sent", null, ""],
-    ["unconfirmed", "no answer in time; the text may still arrive", "Sent. The agent did not confirm it yet."],
+    ["sent", null, "Sent"],
+    ["unconfirmed", "no answer in time; the text may still arrive", "Waiting for agent…"],
     ["unsubmitted", "The text is in the agent's box but did not go. Press Enter in the terminal.", "Press Enter in the terminal"],
   ]) {
     sent.length = 0; log.exec.length = 0;
@@ -117,15 +121,16 @@ test("multiline send: one sidecar send, the mod never presses Enter; sent / unco
     assert.deepEqual(keysCalls(), [], `${result}: no Enter or keys from the mod`);
     assert.deepEqual(extra(), [], `${result}: nothing else after the send`);
     assert.equal(b.input.value(), "", `${result}: the text went out; the box stays empty (a retry would type it twice)`);
-    if (shown) assert.ok(note().includes(shown), `${result}: note ${note()}`); else assert.equal(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note"), null);
+    assert.ok(receiptLine(c).includes(shown), `${result}: receipt ${receiptLine(c)}`);
+    assert.equal(byId(c.render(fake.agents[0], THEME), "send-note"), null);
     // Waiting longer brings no late Enter either.
     await cx.settle(); assert.equal(sent.length, 1); assert.deepEqual(keysCalls(), []);
   }
   // unsubmitted is a warning, unconfirmed is not.
   fake.sendResult = "unsubmitted"; fake.sendMessage = null;
   b.input.set_value("x\ny\n"); b.input._h.submit({}, cx); await cx.settle();
-  assert.equal(c.note.bad, true);
-  assert.match(c.note.text, /Press Enter in the terminal/, "the default text when the helper gave none");
+  assert.equal(lastReceipt(c).state, "unsubmitted");
+  assert.match(receiptLine(c), /Press Enter in the terminal.*Retry ×$/, "the default text when the helper gave none");
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
 
@@ -302,12 +307,18 @@ test("Enter over a selection sends the text as it was", async () => {
   assert.equal(text(), "abXcd");
 });
 
-test("a failed send puts the text back without Enter's new line", async () => {
+test("a failed send's receipt keeps the text without Enter's new line, and Retry sends that", async () => {
   fake.sendResult = "failed"; fake.sendMessage = "Not sent.";
-  const { cx, b, type } = enterRig();
+  const { cx, b, type, text } = enterRig();
   type("abcd"); type("ab\ncd");
   b.input._h.submit({}, cx); await cx.settle();
-  assert.equal(b.input.value(), "abcd");
+  assert.equal(b.input.value(), "");
+  assert.equal(text(), "abcd");
+  fake.sendResult = undefined;
+  const c = b, r = c.receiptsOf("t1")[0];
+  assert.equal(r.text, "abcd");
+  await c.retryReceipt("t1", r.id, cx);
+  assert.deepEqual([sent.length, text(), r.state], [2, "abcd", "sent"]);
 });
 
 test("Shift+Enter's new lines stay; Enter at the end adds none", async () => {
@@ -337,8 +348,8 @@ test("after /clear the send says the agent started a new conversation, and the c
   const b = c.box(fake.agents[0]);
   fake.sendResult = "changed"; fake.sendMessage = "the agent started a new conversation; the chat now shows it; nothing was sent";
   b.input.set_value("again"); await c.submit(cx);
-  assert.equal(b.input.value(), "again", "nothing was sent: the text comes back");
-  const note = textOf(byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "send-note"));
+  assert.equal(lastReceipt(c).state, "failed", "nothing was sent: the receipt says so");
+  const note = receiptLine(c);
   assert.match(note, /The agent started a new conversation; the chat now shows it/);
   assert.doesNotMatch(note, /Another agent/);
   assert.deepEqual(moved, ["t1"]);

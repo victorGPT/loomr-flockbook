@@ -1,23 +1,25 @@
 // Under the chat: the status tag row (model, effort, context, cost, folder, branch, agent) and the
-// box to reply in. Enter sends through the sidecar's `send`; "+" or a drop attaches files. While the agent works,
-// Enter queues the message instead and it goes out when the agent stops; ⌘Enter (Ctrl+Enter) or "Send now" steers.
+// box to reply in. Enter always sends at once through the sidecar's `send`, also while the agent works (the agent
+// keeps its own queue); "+" or a drop attaches files. Each sent message shows at once as a receipt bubble at the
+// bottom of its agent's chat (Sending…, Sent, Waiting for agent…, or a warning with Retry and ×) until its real row
+// comes in the feed.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
-import { theme, panes, home, exec, window, agents, checking } from "herdr";
+import { theme, panes, home, exec, window } from "herdr";
 import { agentName, icon, SPIN_MS } from "./state.js";
 import * as sidecar from "./sidecar.js";
-import { setting } from "./config.js";
+import { setting, textScale } from "./config.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
-import { fuzzyCommands, mergeSkills, isWorking, queueStep, queueLabel, queuePreview } from "./pure.js";
+import { fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview } from "./pure.js";
+import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
 
 export const STATUS_MS = 5000;
 // The send results after which the text is out of the composer (it went, may still arrive, or sits in the agent's box).
 export const WENT_OUT = ["sent", "unconfirmed", "unsubmitted"];
 export const UNSUBMITTED = "The text is in the agent's box but did not go. Press Enter in the terminal.";
-// How often the queue checks whether its agents stopped working, and how many queued messages show above the box.
-export const QUEUE_TICK_MS = 100;
-export const QUEUE_ROWS = 3;
-export const EDIT_FULL = "Clear the box to edit a queued message.";
+export const NOT_SENT = "The message was not sent.";
+// The newest receipts that show in a chat; older ones still waiting are counted above them.
+export const RECEIPT_ROWS = 3;
 
 // The pane of a terminal address: its folder and branch.
 export function paneOf(address) {
@@ -200,13 +202,11 @@ export class Composer {
     bindSlash(_cx);
     // A paste that found no text, when the binding above is missing: the clipboard's image, if any.
     this.input.on("paste_other", (_e, cx) => cx.spawn((cx) => this.paste(cx, undefined)));
-    // Enter sends. On Shift+Enter the box puts the new line in itself (at the cursor, over a selection);
-    // the submit with shift only reports it, so do nothing here. Adding "\n" here gives two new lines.
-    // With the secondary key (⌘ on macOS, Ctrl elsewhere) it steers: sent now, even while the agent works.
+    // Enter sends, whatever the agent is doing. On Shift+Enter the box puts the new line in itself (at the cursor,
+    // over a selection); the submit with shift only reports it, so do nothing here. Adding "\n" here gives two new lines.
     this.input.on("submit", (e, cx) => {
       if (e?.shift) return;
-      const steer = Boolean(e?.secondary);
-      cx.spawn((cx) => this.submit(cx, steer));
+      cx.spawn((cx) => this.submit(cx));
     });
     this.empty = true;
     // The last two texts the box reported, so a submit knows the text before Enter's new line (the box
@@ -235,17 +235,16 @@ export class Composer {
     // (address, cx): the send found a new conversation of the same agent; the chat reads its feed again (set by the chat).
     this.onNewConversation = null;
     this.onSend = null;          // (address, cx): a message goes out (the chat leaves a jump window)
+    // address → the feed rows the chat has for it (set by the chat): a receipt notes the user rows there were.
+    this.rowsOf = null;
     this.files = [];
-    this.sending = false;
-    this.note = null;          // { text, bad } under the box, after a send
+    this.note = null;          // { text, bad } under the box (a screen command, a paste, the file dialog)
     this.status = new Map();   // address → status line
     this.statusAt = 0;
     this.statusBusy = false;
-    this.queues = new Map();    // address → [{ id, text, files }] waiting for the agent to stop working
-    this.flow = new Map();      // address → queueStep state
-    this.flushing = new Set();  // addresses with a queued message going out now (one at a time)
-    this.queueSeq = 0;
-    if (!checking() && _cx?.timer?.every) _cx.timer.every(QUEUE_TICK_MS, (c) => this.tickQueue(c));
+    this.receipts = new Map();  // address → [receipt] (pure.js) sent from here, not in the feed yet
+    this.receiptSeq = 0;
+    this.lanes = new Map();     // address → the last send's promise: one agent's sends go out one after another
     watchComposerQuote(this, _cx);
   }
 
@@ -382,65 +381,65 @@ export class Composer {
     cx.notify();
   }
 
-  // The agent's live status (agents() is the truth; the box's agent may be an older copy); null once it is gone.
-  statusOf(address) {
-    return (agents() ?? []).find((a) => a.address === address)?.status ?? null;
+  receiptsOf(address) { return this.receipts.get(address) ?? []; }
+
+  setReceipts(address, list) { list.length ? this.receipts.set(address, list) : this.receipts.delete(address); }
+
+  // The feed of `address` has `rows` now: the receipts whose real row came go (pure.js reconcileReceipts).
+  // Returns whether any went.
+  reconcile(address, rows) {
+    const had = this.receipts.get(address);
+    if (!had?.length) return false;
+    const left = reconcileReceipts(had, rows);
+    if (left === had) return false;
+    this.setReceipts(address, left);
+    return true;
   }
 
-  queueOf(address) { return this.queues.get(address) ?? []; }
+  // A new receipt for a message going to `a` now: at the bottom of that agent's chat.
+  addReceipt(a, text, files) {
+    const r = { id: ++this.receiptSeq, text, files, sent: withFiles(text, files), at: Date.now(), seen: userRowIds(this.rowsOf?.(a)),
+      state: "sending", note: null };
+    this.setReceipts(a, [...this.receiptsOf(a), r]);
+    return r;
+  }
 
-  enqueue(a, text, files, cx) {
-    this.queues.set(a, [...this.queueOf(a), { id: ++this.queueSeq, text, files }]);
-    this.flow.set(a, { armed: true, idleAt: null });   // it was just seen working
+  // Sends receipt `r` to `a`, after the agent's sends before it (two sends at once would type into each other).
+  // Resolves when it has gone (or not).
+  sendReceipt(a, r, cx) {
+    r.state = "sending"; r.note = null;
+    cx?.notify?.();
+    const run = (this.lanes.get(a) ?? Promise.resolve()).then(() => this.deliverReceipt(a, r, cx));
+    const tail = run.catch(() => {});
+    this.lanes.set(a, tail);
+    tail.then(() => { if (this.lanes.get(a) === tail) this.lanes.delete(a); });
+    return run;
+  }
+
+  async deliverReceipt(a, r, cx) {
+    if (!this.receiptsOf(a).includes(r)) return;   // dismissed, or its row came, while it waited its turn
+    const { result, note } = await this.deliver(a, r.text, r.files, cx);
+    r.state = result === "unconfirmed" ? "waiting" : result;
+    r.note = result === "failed" || result === "unsubmitted" ? note : null;
+    // A "/" command runs in the terminal; it makes no chat message to wait for.
+    if (result === "sent" && /^\//.test(r.text.trim()) && !r.files.length) this.dropReceipt(a, r.id);
     cx?.notify?.();
   }
 
-  // Each tick: an agent that stopped working (idle or done, for QUEUE_SETTLE_MS) gets its next queued message.
-  // One send per stop and per agent at a time; a send that fails goes back to its place and waits for the next stop.
-  tickQueue(cx, now = Date.now()) {
-    for (const [a, q] of [...this.queues]) {
-      if (!q.length) { this.queues.delete(a); this.flow.delete(a); continue; }
-      const { st, flush } = queueStep(this.flow.get(a), this.statusOf(a), now);
-      if (flush && this.flushing.has(a)) { this.flow.set(a, { armed: true, idleAt: null }); continue; }
-      this.flow.set(a, st);
-      if (flush) cx.spawn((cx) => this.sendQueued(a, q[0].id, cx));
-    }
+  // Retry: the same text and files again (the helper refuses a text still in the agent's box: box_not_empty).
+  retryReceipt(a, id, cx) {
+    const r = this.receiptsOf(a).find((x) => x.id === id);
+    if (!r || !receiptStuck(r)) return null;
+    r.at = Date.now(); r.seen = userRowIds(this.rowsOf?.(a));
+    return this.sendReceipt(a, r, cx);
   }
 
-  // Sends queued item `id` of agent `a` now ("Send now", or the queue's turn). Resolves whether it went out.
-  async sendQueued(a, id, cx) {
-    const q = this.queueOf(a), i = q.findIndex((x) => x.id === id);
-    if (i < 0 || this.flushing.has(a)) return false;
-    const item = q[i];
-    const rest = q.filter((x) => x !== item);
-    rest.length ? this.queues.set(a, rest) : this.queues.delete(a);
-    this.flushing.add(a); cx.notify();
-    try {
-      const { ok, note } = await this.deliver(a, item.text, item.files, cx);
-      if (!ok) { const back = [...this.queueOf(a)]; back.splice(Math.min(i, back.length), 0, item); this.queues.set(a, back); }
-      if (this.address === a) this.note = note;
-      return ok;
-    } finally { this.flushing.delete(a); cx.notify(); }
-  }
-
-  dropQueued(a, id, cx) {
-    const rest = this.queueOf(a).filter((x) => x.id !== id);
-    rest.length ? this.queues.set(a, rest) : this.queues.delete(a);
+  dropReceipt(a, id, cx) {
+    this.setReceipts(a, this.receiptsOf(a).filter((x) => x.id !== id));
     cx?.notify?.();
   }
 
-  // Back into the box to change it, when the box is empty; else a note says to clear it first.
-  editQueued(a, id, cx) {
-    const item = this.queueOf(a).find((x) => x.id === id);
-    if (!item || this.address !== a) return;
-    if (this.input.value().trim() || this.files.length) { this.note = { text: EDIT_FULL, bad: false }; cx?.notify?.(); return; }
-    this.dropQueued(a, id, cx);
-    this.setText(item.text); this.files = item.files; this.empty = !item.text.trim(); this.note = null;
-    this.input.focus?.();
-    cx?.notify?.();
-  }
-
-  // One sidecar send: { ok: the text went out, note: what to say under the box }.
+  // One sidecar send: { result: "sent", "unconfirmed", "unsubmitted" or "failed", note: the reason to show }.
   async deliver(a, text, files, cx) {
     this.onSend?.(a, cx);
     const r = await sidecar.send(a, withFiles(text, files), files, this.seen?.(a) ?? null);
@@ -451,17 +450,16 @@ export class Composer {
     // The mod never presses Enter itself: the sidecar's send already checked the agent's box (docs/protocol.md, done).
     if (r.error || !done || !WENT_OUT.includes(done.result)) {
       if (fresh) this.onNewConversation?.(a, cx);
-      return { ok: false, note: { text: fresh ? sidecar.NEW_CONVERSATION : moved ? sidecar.AGENT_CHANGED : (r.error?.message ?? done?.message) || "The message was not sent.", bad: true } };
+      return { result: "failed", note: fresh ? sidecar.NEW_CONVERSATION : moved ? sidecar.AGENT_CHANGED : (r.error?.message ?? done?.message) || NOT_SENT };
     }
-    if (done.result === "unconfirmed") return { ok: true, note: { text: "Sent. The agent did not confirm it yet.", bad: false } };
-    if (done.result === "unsubmitted") return { ok: true, note: { text: done.message || UNSUBMITTED, bad: true } };
-    return { ok: true, note: null };
+    if (done.result === "unsubmitted") return { result: "unsubmitted", note: done.message || UNSUBMITTED };
+    return { result: done.result, note: null };
   }
 
-  // `steer`: send now even while the agent works. Otherwise a working agent gets it queued.
-  async submit(cx, steer = false) {
+  // Enter: the text and files go now, whatever the agent is doing, and show at once as a receipt in its chat.
+  async submit(cx) {
     const a = this.address, b = this;
-    if (this.sending || !a) return;
+    if (!a) return;
     const now = b.input.value();
     const text = withoutEnter(now, now === this.typed[1] ? this.typed[0] : this.typed[1]).replace(/\s+$/, "");
     if (!text.trim() && !b.files.length) { b.setText(""); return; }
@@ -473,42 +471,38 @@ export class Composer {
     const s = text !== this.slashClosed ? this.slashFor(text) : null;
     if (s && !s.items.some((c) => c.name === s.query)) return this.complete(s, s.items[s.pick], cx);
     const files = b.files;
-    if (!steer && isWorking(this.statusOf(a))) {
-      b.setText(""); b.files = []; this.empty = true; this.note = null;
-      return this.enqueue(a, text, files, cx);
-    }
-    this.sending = true; this.note = null;
-    b.setText(""); b.files = [];
-    cx.notify();
-    try {
-      const { ok, note } = await this.deliver(a, text, files, cx);
-      // Not sent: put the text back, unless the box moved to another agent or something new was typed.
-      if (!ok) {
-        if (this.address === a && !b.input.value()) { b.setText(text); b.files = files; }
-        else if (this.address !== a) this.drafts.set(a, { text, files });
-      }
-      this.note = note;
-    } finally { this.sending = false; cx.notify(); }
+    b.setText(""); b.files = []; this.empty = true; this.note = null;
+    return this.sendReceipt(a, this.addReceipt(a, text, files), cx);
   }
 
-  // Above the box while messages wait: a dot, "Queued (N) · Sends when idle", and each message (the first
-  // QUEUE_ROWS) with Send now, Edit and ×. Paper: no border, no card.
-  queueStrip(a, q, t) {
-    const busy = this.flushing.has(a);
+  // The receipts of `address` as bubbles at the bottom of its chat, right like the user's own rows: the text (and
+  // its files), and under it how the send went in one muted line. Stuck ones say why, with Retry and ×.
+  // `w`: the chat's reading column. Null when there are none.
+  receiptsView(address, t, w) {
+    const all = this.receiptsOf(address);
+    if (!all.length) return null;
+    const shown = all.slice(-RECEIPT_ROWS);
     const act = (id, label, fn, tip) => div().id(id).flex_none().h(20).px(6).flex().items_center().rounded(5).text_size(11.5)
       .text_color(t.muted).when(Boolean(tip), (el) => el.tooltip(tip)).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => fn(cx)).child(label);
-    const item = (x) => h_flex().id(`queue-item-${x.id}`).w_full().h(24).gap(4).items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(queuePreview(x)))
-      .child(act(`queue-send-${x.id}`, "Send now", (cx) => cx.spawn((cx) => this.sendQueued(a, x.id, cx)), "Send it now, while the agent works"))
-      .child(act(`queue-edit-${x.id}`, "Edit", (cx) => this.editQueued(a, x.id, cx)))
-      .child(act(`queue-drop-${x.id}`, "×", (cx) => this.dropQueued(a, x.id, cx), "Remove from the queue"));
-    return v_flex().id("queue").w_full().max_w(800).px(12).gap(0)
-      .child(h_flex().id("queue-head").h(20).gap(6).items_center().text_size(11.5).text_color(t.muted)
-        .child(div().size(6).flex_none().rounded(3).bg(busy ? t.accent : t.working))
-        .child(div().child(queueLabel(q.length))))
-      .children(q.slice(0, QUEUE_ROWS).map(item))
-      .when(q.length > QUEUE_ROWS, (el) => el.child(div().id("queue-more").h(18).text_size(11).text_color(t.dim).child(`+${q.length - QUEUE_ROWS} more`)));
+    const one = (r) => {
+      const stuck = receiptStuck(r), files = filesLabel(r.files), text = receiptPreview(r.text);
+      return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(4).py(6)
+        .child(v_flex().max_w(bubbleWidth(w)).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(16).bg(t.raised).text_color(t.foreground)
+          .when(Boolean(text), (el) => el.child(div().text_size(16 * textScale()).child(text)))
+          .when(Boolean(files), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(files))))
+        .child(h_flex().id(`receipt-state-${r.id}`).max_w(bubbleWidth(w)).gap(4).items_center().text_size(11.5)
+          .text_color(stuck ? t.blocked : t.muted)
+          .when(r.state === "sending", (el) => el.child(svg(icon("spinner")).size(10).text_color(t.dim).spin(SPIN_MS)))
+          .child(div().min_w(0).truncate().child(stuck ? r.note || NOT_SENT : RECEIPT_STATE[r.state] ?? ""))
+          .when(stuck, (el) => el
+            .child(act(`receipt-retry-${r.id}`, "Retry", (cx) => cx.spawn((cx) => this.retryReceipt(address, r.id, cx))))
+            .child(act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), "Dismiss"))));
+    };
+    return v_flex().id("receipts").w_full().gap(0)
+      .when(all.length > shown.length, (el) => el.child(h_flex().id("receipts-more").w_full().justify_end().h(18).text_size(11).text_color(t.dim)
+        .child(`+${all.length - shown.length} earlier`)))
+      .children(shown.map(one));
   }
 
   render(agent, t) {
@@ -532,8 +526,6 @@ export class Composer {
         .child(`${s.top + 1}–${s.top + shown.length} of ${s.items.length}`)
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
-    const queue = this.queueOf(b.address), working = isWorking(this.statusOf(b.address));
-    const steerKey = (window()?.platform ?? "macos") === "macos" ? "⌘↩" : "Ctrl+↩";
     const tag = (x) => h_flex().h(22).px(8).gap(4).items_center().rounded(11).flex_none().text_size(11.5)
       .bg(x.warn ? t.blocked : t.chrome).text_color(x.warn ? t.background : t.muted).border(1).border_color(x.warn ? t.blocked : t.border)
       .when(x.kind === "branch", (el) => el.child(svg(icon("branch")).size(11)))
@@ -550,7 +542,6 @@ export class Composer {
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
-      .when(queue.length > 0, (el) => el.child(this.queueStrip(b.address, queue, t)))
       .child(v_flex().id("box").w_full().max_w(800).rounded(16).bg(t.raised).border(1).border_color(t.border).shadow_sm().px(12).pt(10).pb(8).gap(6)
         .when(this.files.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(this.files.map(fileChip))))
         .child(div().id("slash-keys").w_full()
@@ -565,14 +556,12 @@ export class Composer {
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => cx.spawn((cx) => this.pick(cx))).child(svg(icon("plus")).size(15))))
           .child(div().flex_1())
-          .when(working && !empty, (el) => el.child(div().id("queue-hint").flex_none().text_size(11.5).text_color(t.dim)
-            .child(`↩ queues · ${steerKey} sends now`)))
           .when(Boolean(branch), (el) => el.child(h_flex().gap(4).items_center().text_size(12).text_color(t.muted)
             .child(svg(icon("branch")).size(12)).child(div().max_w(200).truncate().child(branch.text))))
           .child(div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
-            .bg(empty || this.sending ? t.chrome : t.accent).text_color(empty || this.sending ? t.dim : t.background)
+            .bg(empty ? t.chrome : t.accent).text_color(empty ? t.dim : t.background)
             .on_click((_e, cx) => cx.spawn((cx) => this.submit(cx)))
-            .child(this.sending ? svg(icon("spinner")).size(13).spin(SPIN_MS) : svg(icon("send")).size(14)))))
+            .child(svg(icon("send")).size(14)))))
       .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(12)
         .text_color(this.note.bad ? t.blocked : t.muted).child(this.note.text)));
   }

@@ -103,6 +103,7 @@ export class ChatView {
     this.lastPoll = 0;
     this.composer = new Composer(cx);
     this.composer.seen = (address) => { const f = this.feeds.get(address); return f ? { agent: f.agent ?? null, path: f.path ?? null } : null; };
+    this.composer.rowsOf = (address) => { const f = this.feeds.get(address); return f ? liveRows(f) : null; };
     this.top = {}; startTop(cx, this.top, "chat");
     // Thumbnails (pictures.js): asked of the helper from tick, at most 2 at a time.
     this.pictures = new PictureLoader((log, pic, box) => sidecar.picture(log, pic, box), () => appHome());
@@ -653,6 +654,10 @@ export class ChatView {
       cx.timer.after(16, (cx2) => { this.settling = false; if (this.follow) this.toNewest(); cx2.notify(); });
     }
     const stop = (_e, cx) => cx.stop_propagation();
+    // Messages sent from the box whose rows are not in the feed yet: under the list, in the reading column. They are
+    // not list rows (no guessed height, and their Retry and × can be clicked); a row that came takes its receipt away.
+    if (f) this.composer.reconcile(f.address, liveRows(f));
+    const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
       .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
@@ -664,7 +669,9 @@ export class ChatView {
       // the top bar above the screens moves the window.
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
       .child(v_flex().flex_1().min_h(0)
-        .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col()))
+        .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col())
+        .when(Boolean(receipts), (el) => el.child(div().id("receipts-col").w_full().flex_none().pl(this.columnPad()).pr(this.columnPad())
+          .child(receipts))))
       .when(Boolean(this.helper.removeCard(t, this.refresh)), (el) => el.child(h_flex().w_full().px(16).pt(8).justify_center()
         .on_mouse_down("left", stop).child(this.helper.removeCard(t, this.refresh))))
       .when(Boolean(f) && f.error?.code !== "not-agent" && !isRemoteProblem(f.error), (el) => {

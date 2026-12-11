@@ -1,4 +1,4 @@
-// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, composer queue, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
+// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, composer delivery receipts, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -220,29 +220,65 @@ export function foldTree(rows, collapsed = new Set()) {
 // The toggle on a row with rows under it: "▾ N" while they show, "▸ N" while collapsed.
 export const foldMark = (count, collapsed = false) => `${collapsed ? "▸" : "▾"} ${count}`;
 
-// Composer queue: while the agent works, Enter queues the message; it goes out once the agent has stopped working
-// (idle or done) for QUEUE_SETTLE_MS, so the agent's screen has finished drawing. One item per stop.
-export const QUEUE_SETTLE_MS = 300;
-export const isWorking = (status) => status === "working";
-const canFlush = (status) => status === "idle" || status === "done";
-// One tick of an agent's queue. `st`: { armed, idleAt } (armed: working was seen since the last send). Returns the
-// next state and whether to send the next item now. A blocked agent (a question on screen) or one that is gone
-// gets nothing: the queue waits.
-export function queueStep(st, status, now, settle = QUEUE_SETTLE_MS) {
-  const armed = Boolean(st?.armed);
-  if (isWorking(status)) return { st: { armed: true, idleAt: null }, flush: false };
-  if (!armed || !canFlush(status)) return { st: { armed, idleAt: null }, flush: false };
-  const idleAt = st?.idleAt ?? now;
-  if (now - idleAt >= settle) return { st: { armed: false, idleAt: null }, flush: true };
-  return { st: { armed: true, idleAt }, flush: false };
+// Delivery receipts: a message sent from the composer shows at once as a bubble at the bottom of its agent's chat,
+// with how its send went, until the real user row arrives in the feed. A receipt:
+// { id, text, files, sent, at, seen, state, note }. `sent`: the text that went (files named); `at`: when (ms);
+// `seen`: the user row ids the feed had then; `state`: "sending", "sent", "waiting" (unconfirmed), "unsubmitted"
+// (the text sits in the agent's box) or "failed"; `note`: the helper's reason for the last two.
+export const RECEIPT_STATE = { sending: "Sending…", sent: "Sent", waiting: "Waiting for agent…" };
+// Rows written on another machine can carry a clock this far behind.
+export const RECEIPT_SKEW_MS = 60000;
+// A receipt that needs the user: it never reconciles by "a newer user turn", only by its own text.
+export const receiptStuck = (r) => r?.state === "failed" || r?.state === "unsubmitted";
+// The user rows of a feed (not notes from other agents).
+const ownUserRows = (rows) => (rows ?? []).filter((r) => r && r.k === "user" && r.from == null);
+// The ids of the user rows now, for a receipt's `seen`.
+export const userRowIds = (rows) => new Set(ownUserRows(rows).map((r) => r.id));
+const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+// The row is that message: the same text as sent, or the typed text inside it (the agent may write file names
+// another way). A text cut by the helper (20 000 characters and "…") matches on its start.
+export function sameMessage(receipt, row) {
+  const got = squash(row?.text).replace(/…$/, "");
+  if (!got) return false;
+  const sent = squash(receipt?.sent), typed = squash(receipt?.text);
+  if (got === sent) return true;
+  if (!typed) return false;
+  return got.includes(typed.slice(0, 200)) || (got.length >= 200 && typed.startsWith(got.slice(0, 200)));
 }
-export const queueLabel = (n) => `Queued (${n}) · Sends when idle`;
-// A queued message on one line, cut at `max` characters; files only: their names.
-export function queuePreview(item, max = 120) {
-  const text = String(item?.text ?? "").replace(/\s+/g, " ").trim();
-  const files = (item?.files ?? []).map((p) => String(p).split("/").pop());
-  const s = text || files.join(", ");
-  return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
+// The receipts still to show once the feed has `rows`: a receipt goes when a user row newer than its send has its
+// text, or (when it is not stuck) when any newer user row came, oldest receipt first. A row ends one receipt only.
+// Returns the same array when nothing goes.
+export function reconcileReceipts(receipts, rows, skew = RECEIPT_SKEW_MS) {
+  if (!receipts?.length) return receipts ?? [];
+  const users = ownUserRows(rows);
+  if (!users.length) return receipts;
+  const used = new Set(), gone = new Set();
+  const newer = (p, r) => !used.has(r.id) && !p.seen?.has(r.id) && (typeof r.ts !== "number" || r.ts >= p.at - skew);
+  for (const p of receipts) {
+    const r = users.find((r) => newer(p, r) && sameMessage(p, r));
+    if (r) { used.add(r.id); gone.add(p.id); }
+  }
+  for (const p of receipts) {
+    if (gone.has(p.id) || receiptStuck(p)) continue;
+    const r = users.find((r) => newer(p, r));
+    if (r) { used.add(r.id); gone.add(p.id); }
+  }
+  return gone.size ? receipts.filter((p) => !gone.has(p.id)) : receipts;
+}
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/i;
+// What a receipt says about its files: "1 image", "2 images · 1 file".
+export function filesLabel(files) {
+  const n = (files ?? []).length, img = (files ?? []).filter((p) => IMAGE_EXT.test(String(p))).length, other = n - img;
+  const say = (k, w) => (k ? `${k} ${w}${k === 1 ? "" : "s"}` : "");
+  return [say(img, "image"), say(other, "file")].filter(Boolean).join(" · ");
+}
+// A receipt's text in its bubble: at most `lines` lines and `max` characters, then "…".
+export function receiptPreview(text, lines = 6, max = 400) {
+  const all = String(text ?? "").replace(/\s+$/, "").split("\n");
+  let s = all.slice(0, lines).join("\n");
+  const cut = all.length > lines || s.length > max;
+  if (s.length > max) s = s.slice(0, max);
+  return cut ? s.trimEnd() + "…" : s;
 }
 
 export function mergeQuoteText(existing, quote) {
